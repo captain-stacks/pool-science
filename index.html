@@ -1,0 +1,1262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pool Water Balance Chart</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --border: #d8dce2;
+    --text: #1c2228;
+    --muted: #5a6470;
+    --focus: #1a5fd0;
+    --note-bg: #e6f4ea;
+    --note-text: #0d5223;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 24px 16px 40px; }
+
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+  header h1 { font-size: 1.6rem; margin: 0 0 2px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); }
+
+  button.plain {
+    font: inherit; font-size: .9rem; padding: 6px 12px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
+  }
+  button.plain:hover { background: #eef0f3; }
+  .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .share-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .share-box input {
+    flex: 1 1 260px; min-width: 0; font: inherit; font-size: .85rem; padding: 6px 9px;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .share-status { font-size: .85rem; color: var(--muted); }
+  .share-status.err { color: #8a1c14; }
+
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 20px;
+    align-items: start;
+  }
+  @media (max-width: 780px) { .layout { grid-template-columns: 1fr; } }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card + .card { margin-top: 20px; }
+  h2 { font-size: 1rem; margin: 0 0 12px; }
+
+  /* ---------- Chart ---------- */
+  .chart-scroll { overflow-x: auto; }
+  :root { --corner-w: 3.4rem; --cell-min: 4.4rem; }
+  table.chart { border-collapse: separate; border-spacing: 5px; width: 100%; table-layout: fixed; }
+  .chart caption { text-align: left; font-size: .85rem; color: var(--muted); padding: 0 5px 6px; }
+  .chart th { font-size: .85rem; font-weight: 600; color: var(--muted); padding: 2px 4px; }
+  .chart thead th { text-align: center; }
+  .chart thead th.corner { text-align: right; width: var(--corner-w); font-weight: 500; font-size: .75rem; line-height: 1.2; }
+  .chart tbody th { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  .chart td { padding: 0; height: 1px; vertical-align: top; } /* height:1px lets the button fill the cell */
+
+  .cell {
+    display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px;
+    width: 100%; height: 100%; min-height: 4.4rem;
+    border: 0; border-radius: 7px; padding: 8px 4px 6px;
+    font: inherit; cursor: pointer; text-align: center;
+    transition: box-shadow .12s;
+  }
+  .cell .val { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cell.na { background: #e9ecef; color: var(--muted); } /* LSI unavailable */
+  .cell.selected { box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--text); }
+  .cell:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+  .calc-note { margin: -4px 0 10px; font-size: .82rem; color: var(--muted); }
+  .note {
+    display: block; margin-top: 5px; width: 100%;
+    background: var(--note-bg); color: var(--note-text);
+    border-radius: 4px; padding: 3px 4px;
+    font-size: .7rem; font-weight: 600; line-height: 1.25;
+  }
+  .badge {
+    display: inline-block; background: var(--note-text); color: #fff;
+    border-radius: 3px; padding: 0 4px; margin-right: 3px;
+    font-size: .62rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; vertical-align: 1px;
+  }
+
+  /* ---------- Scroll buttons: move the fixed-size grid window along each axis ---------- */
+  :root { --phcol-w: 3rem; }
+  .ta-range-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px;
+    margin-left: calc(var(--phcol-w) + 6px + var(--corner-w) + 10px);
+  }
+  .grid-row { display: flex; gap: 6px; align-items: stretch; }
+  .grid-row .chart-scroll { flex: 1 1 auto; min-width: 0; padding: 4px; } /* room for the selected-cell ring */
+  .ph-range-col {
+    flex: none; width: var(--phcol-w); display: flex; flex-direction: column; align-items: center;
+    justify-content: space-between; gap: 6px; padding: 36px 0 4px;
+  }
+  .range-label { font-size: .78rem; color: var(--muted); text-align: center; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .range-label strong { color: var(--text); }
+  button.scroll-btn { width: 2.25rem; height: 2.25rem; padding: 0; font-size: .85rem; line-height: 1; }
+  button.scroll-btn[aria-disabled="true"] { opacity: .35; cursor: default; background: var(--surface); }
+
+  /* ---------- Legend ---------- */
+  .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 16px; }
+  .legend li { display: flex; align-items: center; gap: 10px; font-size: .88rem; }
+  .swatch { flex: none; width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(0,0,0,.12); }
+  .legend .range { color: var(--muted); font-variant-numeric: tabular-nums; display: block; font-size: .8rem; }
+  .swatch.note-sw { background: var(--note-bg); }
+
+  /* ---------- Forms ---------- */
+  .field-label { font-size: .82rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; padding: 0; }
+  .lsi-intro { margin: -4px 0 12px; font-size: .85rem; color: var(--muted); }
+  .lsi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 12px; margin-bottom: 12px; }
+  .lsi-grid label { display: flex; flex-direction: column; justify-content: flex-end; }
+  .lsi-actions { margin-bottom: 14px; }
+  #pool-fields > label:first-child { grid-column: 1 / -1; } /* pool name gets its own row */
+
+  /* ---------- Pool tabs ---------- */
+  .tabs { display: flex; flex-wrap: wrap; gap: 2px 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+  .tab {
+    font: inherit; font-size: .88rem; padding: 7px 12px; margin-bottom: -1px; cursor: pointer;
+    border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0;
+    background: none; color: var(--muted); max-width: 12rem;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); background: #eef0f3; }
+  .tab[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 600; border-color: var(--border); }
+  .add-pool { margin-bottom: 14px; }
+  .add-row { display: flex; gap: 8px; }
+  .add-row input { flex: 1 1 auto; min-width: 0; }
+  button.danger { color: #8a1c14; }
+  button.danger[data-armed="1"] { background: #fdecea; border-color: #e9b4ae; font-weight: 600; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0 0 10px; font-size: .9rem; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .res-warn { background: #fff6d6; color: #5c4600; border-radius: 6px; padding: 8px 10px; font-size: .85rem; margin-top: 10px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+  .hint.err { color: #8a1c14; }
+  .lsi-grid input, .add-row input {
+    font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums;
+  }
+  .hint { font-size: .78rem; color: var(--muted); margin-top: 3px; }
+
+  .result { border-top: 1px solid var(--border); padding-top: 14px; }
+  .res-head { display: flex; align-items: stretch; gap: 12px; }
+  .res-swatch { border-radius: 8px; padding: 10px 14px; min-width: 7.5rem; text-align: center; }
+  .res-swatch .val { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .res-swatch .st { font-size: .8rem; font-weight: 600; }
+  .res-meta { display: flex; flex-direction: column; justify-content: center; font-size: .88rem; }
+  .res-meta strong { font-size: 1rem; }
+  .est-tag {
+    display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 3px;
+    border: 1px dashed var(--muted); color: var(--muted); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+  }
+  .res-explain { margin: 12px 0 10px; }
+  .res-acid { border-radius: 6px; padding: 8px 10px; font-size: .9rem; }
+  .res-acid.has { background: var(--note-bg); color: var(--note-text); font-weight: 600; }
+  .res-acid.none { background: #f0f2f4; color: var(--muted); }
+  .res-error { background: #fdecea; color: #8a1c14; border-radius: 6px; padding: 10px 12px; font-size: .9rem; }
+
+  /* 4-column grid on narrow phones */
+  @media (max-width: 480px) {
+    table.chart { border-spacing: 3px; }
+    :root { --corner-w: 2.4rem; --cell-min: 3.55rem; --phcol-w: 2.4rem; }
+    .cell { padding: 6px 2px 5px; min-height: 3.8rem; }
+    .cell .val { font-size: .95rem; }
+    .note { font-size: .6rem; padding: 2px; }
+  }
+
+
+  /* ---------- Print: chart + legend only, colors preserved ---------- */
+  @media print {
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { background: #fff; font-size: 12px; }
+    .wrap { max-width: none; padding: 0; }
+    header, #selected, #pool, .no-print { display: none !important; }
+    .layout { display: block; margin: 0; }
+    .card { border: 0; padding: 0 0 12px; }
+    .cell { box-shadow: none !important; cursor: default; }
+    .chart-scroll { overflow: visible; }
+    table.chart { max-width: 620px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Pool Water Balance Chart</h1>
+      <p>Calculated LSI by pH and Total Alkalinity for your pool, with acid dosing from the source chart.</p>
+    </div>
+    <div class="header-actions no-print">
+      <button type="button" class="plain" id="share-btn">Share link</button>
+      <button type="button" class="plain" id="reset-btn">Reset inputs</button>
+    </div>
+  </header>
+  <div class="share-box no-print">
+    <input type="text" id="share-url" readonly aria-label="Shareable link" hidden>
+    <span class="share-status" id="share-status" aria-live="polite"></span>
+  </div>
+
+  <div class="layout">
+    <div>
+      <section class="card" id="chart-card" aria-labelledby="chart-h">
+        <h2 id="chart-h">LSI: pH × Total Alkalinity</h2>
+        <p class="calc-note" id="calc-note"></p>
+        <p class="calc-note" id="dose-note"></p>
+        <div class="ta-range-row no-print">
+          <button type="button" class="plain scroll-btn" id="ta-prev" aria-label="Show lower TA">◀</button>
+          <span class="range-label" id="ta-range-text" aria-live="polite"></span>
+          <button type="button" class="plain scroll-btn" id="ta-next" aria-label="Show higher TA">▶</button>
+        </div>
+        <div class="grid-row">
+          <div class="ph-range-col no-print">
+            <button type="button" class="plain scroll-btn" id="ph-prev" aria-label="Show lower pH">▲</button>
+            <span class="range-label" id="ph-range-text" aria-live="polite"></span>
+            <button type="button" class="plain scroll-btn" id="ph-next" aria-label="Show higher pH">▼</button>
+          </div>
+          <div class="chart-scroll">
+            <table class="chart" id="chart"></table>
+          </div>
+        </div>
+      </section>
+      <section class="card" id="legend-card" aria-labelledby="legend-h">
+        <h2 id="legend-h">Legend</h2>
+        <ul class="legend" id="legend"></ul>
+      </section>
+    </div>
+
+    <div>
+    <section class="card" id="selected" aria-labelledby="selected-h">
+      <h2 id="selected-h">Selected cell</h2>
+      <div id="result" aria-live="polite"></div>
+    </section>
+
+    <section class="card" id="pool" aria-labelledby="pool-h">
+      <h2 id="pool-h">Pool data</h2>
+      <p class="lsi-intro">Volume scales the acid doses. The water test sets the LSI values in the grid
+        (Orenda formula, <code>orenda_formula_literal.js</code>); pH and TA come from the grid.</p>
+      <div class="tabs" role="tablist" aria-label="Pools" id="pool-tabs"></div>
+      <div role="tabpanel" id="pool-panel">
+        <div class="lsi-grid" id="pool-fields"></div>
+        <div class="lsi-actions">
+          <button type="button" class="plain danger" id="delete-pool">Delete this pool</button>
+        </div>
+      </div>
+      <form class="add-pool result" id="add-pool-form">
+        <label class="field-label" for="new-pool-name">Add a pool</label>
+        <div class="add-row">
+          <input type="text" id="new-pool-name" maxlength="40" placeholder="Name, e.g. Backyard" autocomplete="off">
+          <button type="submit" class="plain">Add pool</button>
+        </div>
+      </form>
+    </section>
+    </div>
+  </div>
+
+</div>
+
+<!-- Orenda LSI formula: defines orendaCalculateLSI() as a global. -->
+<script src="orenda_formula_literal.js"></script>
+<script>
+"use strict";
+
+/* =====================================================================
+ * 1. DATA — edit or extend here. Levels must be sorted ascending.
+ *    Grid and legend are driven from these constants. LSI values
+ *    are not stored: every cell is calculated from the active pool's data.
+ * ===================================================================== */
+// Axes the grid can show. The grid is always GRID_ROWS × GRID_COLS; the
+// scroll buttons move that window along each axis. PH_LEVELS / TA_LEVELS
+// hold the slice currently on screen.
+const PH_AXIS = { name: "pH", min: 6.8, max: 8.6, step: 0.1, dec: 1, unit: "" };
+const TA_AXIS = { name: "TA", min: 40,  max: 200, step: 10,  dec: 0, unit: " ppm" };
+const GRID_ROWS = 8; // pH levels shown
+const GRID_COLS = 4; // TA levels shown
+const DEFAULT_RANGE = { phMin: 7.4, phMax: 8.1, taMin: 70, taMax: 100 };
+
+// Snap v onto the axis' step grid, clamped to the axis bounds. Rounding via
+// toFixed keeps values exact (7.7, not 7.700000000000001).
+function snapTo(axis, v) {
+  const last = Math.round((axis.max - axis.min) / axis.step);
+  const i = Math.min(Math.max(Math.round((v - axis.min) / axis.step), 0), last);
+  return Number((axis.min + i * axis.step).toFixed(axis.dec));
+}
+function axisLevels(axis, lo, hi) {
+  const out = [];
+  const a = Math.round((snapTo(axis, lo) - axis.min) / axis.step);
+  const b = Math.round((snapTo(axis, hi) - axis.min) / axis.step);
+  for (let i = a; i <= b; i++) out.push(Number((axis.min + i * axis.step).toFixed(axis.dec)));
+  return out;
+}
+let PH_LEVELS = axisLevels(PH_AXIS, DEFAULT_RANGE.phMin, DEFAULT_RANGE.phMax);
+let TA_LEVELS = axisLevels(TA_AXIS, DEFAULT_RANGE.taMin, DEFAULT_RANGE.taMax);
+
+// Acid dosing recommendations from the source chart (ounces of acid,
+// min–max range). Key: "pH|TA".
+const ACID = {
+  "7.9|90": { minOz: 28, maxOz: 76 },
+  "8.0|80": { minOz: 26, maxOz: 65 },
+  "8.0|90": { minOz: 37, maxOz: 82 },
+};
+// Pool size the ACID doses above were written for. Doses are scaled
+// linearly by (pool volume ÷ this) for other pool sizes.
+const ACID_BASE_VOLUME_GAL = 38000;
+
+/* =====================================================================
+ * 2. STATUS CLASSIFICATION — mirrors the spreadsheet's conditional
+ *    formatting. Rules are evaluated in order; first match wins.
+ * ===================================================================== */
+const STATUS = {
+  SCALE: {
+    key: "scale", status: "Scale forming",
+    color: "#7B1FA2", textColor: "#FFFFFF", range: "+0.30 or higher",
+    explain: "Scale forming: water may deposit scale on surfaces and equipment and turn cloudy.",
+  },
+  IDEAL: {
+    key: "ideal", status: "Ideal balance",
+    color: "#1E8E3E", textColor: "#FFFFFF", range: "0.00 up to (not incl.) +0.30",
+    explain: "Ideal balance: water is neither corrosive nor scale forming.",
+  },
+  ACCEPTABLE: {
+    key: "acceptable", status: "Acceptable balance",
+    color: "#FFD600", textColor: "#1C2228", range: "above −0.30, below 0.00",
+    explain: "Acceptable balance: slightly aggressive but within range; keep monitoring.",
+  },
+  CORROSIVE: {
+    key: "corrosive", status: "Corrosive",
+    color: "#D92F25", textColor: "#FFFFFF", range: "−0.30 or lower",
+    explain: "Corrosive: water may etch plaster and corrode metal.",
+  },
+};
+const STATUS_ORDER = [STATUS.SCALE, STATUS.IDEAL, STATUS.ACCEPTABLE, STATUS.CORROSIVE];
+
+/**
+ * classify(value) → { status, color, ... }
+ * Pure function. Order matters:
+ *   1. value ≥ 0.30          → Scale forming (so exactly 0.30 is Scale, not Ideal)
+ *   2. 0 ≤ value ≤ 0.30      → Ideal balance
+ *   3. −0.30 < value < 0     → Acceptable balance
+ *   4. value < −0.30         → Corrosive
+ * NOTE: exactly −0.30 matches none of the original sheet's rules (it would be
+ * left uncolored). We deliberately treat it as Corrosive — the fall-through
+ * below covers −0.30 and everything lower (and any non-finite input).
+ */
+function classify(value) {
+  if (value >= 0.30) return STATUS.SCALE;
+  if (value >= 0 && value <= 0.30) return STATUS.IDEAL;
+  if (value > -0.30 && value < 0) return STATUS.ACCEPTABLE;
+  return STATUS.CORROSIVE; // value <= −0.30 (−0.30 itself: see note above)
+}
+
+/* =====================================================================
+ * 3. HELPERS & FORMATTING
+ * ===================================================================== */
+const $ = (id) => document.getElementById(id);
+
+// Numeric match on the "pH|TA" key, so "8.0|80" matches pH 8 without string tricks.
+function acidAt(ph, ta) {
+  for (const [key, dose] of Object.entries(ACID)) {
+    const [p, t] = key.split("|").map(Number);
+    if (p === ph && t === ta) return dose;
+  }
+  return null;
+}
+
+function fmtIndex(v) {
+  const abs = Math.abs(v).toFixed(2);
+  if (abs === "0.00") return "0.00";
+  return (v < 0 ? "−" : "+") + abs;
+}
+// Grid cells: no "+" on positive values (negatives keep "−").
+function fmtGridIndex(v) { return fmtIndex(v).replace(/^\+/, ""); }
+function fmtPh(ph) { return Number.isInteger(ph) ? ph.toFixed(1) : String(ph); }
+function fmtDose(d) { return `Add ${d.minOz}–${d.maxOz} oz acid`; }
+function fmtGal(g) { return g.toLocaleString("en-US"); }
+function round2(v) { return Math.round(v * 100) / 100; }
+
+/* Scale a chart dose to a pool volume (gal), rounded to whole ounces
+ * (never below 1 oz). An invalid/missing volume returns the chart dose. */
+function scaleDose(d, volumeGal) {
+  if (!d || !(volumeGal > 0)) return d;
+  const k = volumeGal / ACID_BASE_VOLUME_GAL;
+  return { minOz: Math.max(1, Math.round(d.minOz * k)), maxOz: Math.max(1, Math.round(d.maxOz * k)) };
+}
+
+/* =====================================================================
+ * 4. LSI & POOLS — orendaCalculateLSI() from orenda_formula_literal.js,
+ *    argument order (pH, TA, CH, CYA, Borate, Salt/TDS ppm, Temp °F).
+ * ===================================================================== */
+// Defaults for a new pool. CH 500 / CYA 65 / salt 3000 / 80 °F are the
+// conditions under which the formula best reproduces the original source
+// chart's index values (all 21 within 0.006).
+const POOL_FIELDS = [
+  { key: "vol",    label: "Pool volume",         unit: "gal", value: ACID_BASE_VOLUME_GAL, step: 500, lsi: false },
+  { key: "ch",     label: "Calcium Hardness",    unit: "ppm", value: 500,  step: 1 },
+  { key: "cya",    label: "Cyanuric Acid (CYA)", unit: "ppm", value: 65,   step: 1 },
+  { key: "borate", label: "Borate",              unit: "ppm", value: 0,    step: 1 },
+  { key: "salt",   label: "Salt / TDS",          unit: "ppm", value: 3000, step: 100 },
+  { key: "tempF",  label: "Water temperature",   unit: "°F",  value: 80,   step: 1 },
+];
+const MAX_POOLS = 20;
+const MAX_NAME = 40;
+const PPM_PER_EQ_L = 50044.6; // same eq/L → ppm CaCO3 factor the formula uses
+
+const lsiAvailable = () => typeof orendaCalculateLSI === "function";
+
+/**
+ * computeLsi(inputs) → { si, carbonateAlkPpm, cyaBorateAlkPpm } or null.
+ * Note: the formula file's `carbonateAlkalinityPpm` output is actually the
+ * CYA + borate share of TA (≈ CYA/3 with no borate); carbonate alkalinity
+ * is the clipped residual (eq/L) scaled to ppm.
+ */
+function computeLsi({ ph, ta, ch, cya, borate, salt, tempF }) {
+  const r = orendaCalculateLSI(ph, ta, ch, cya, borate, salt, tempF);
+  if (!Number.isFinite(r.si)) return null;
+  return {
+    si: r.si,
+    carbonateAlkPpm: r.residual * PPM_PER_EQ_L,
+    cyaBorateAlkPpm: r.carbonateAlkalinityPpm,
+  };
+}
+
+// Pool values are kept as raw input strings so half-typed values survive.
+// Each pool also keeps its own grid window (scroll position) in `range`.
+function newPool(name) {
+  const values = {};
+  for (const f of POOL_FIELDS) values[f.key] = String(f.value);
+  return { name, values, range: { ...DEFAULT_RANGE } };
+}
+// Persisted form of a pool: the window is stored as its first pH/TA only.
+function poolSnapshot(p) {
+  return { name: p.name, values: { ...p.values }, range: { phMin: p.range.phMin, taMin: p.range.taMin } };
+}
+const pools = [newPool("My pool")];
+let activeIdx = 0;
+const activePool = () => pools[activeIdx];
+const poolTitle = (p, i) => p.name.trim() || `Pool ${i + 1}`;
+const activeTitle = () => poolTitle(activePool(), activeIdx);
+
+function poolVolume(p = activePool()) {
+  const raw = p.values.vol.trim();
+  const v = Number(raw);
+  return raw !== "" && Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/* LSI inputs of a pool → { inputs, bad } where bad lists invalid field defs. */
+function readPoolInputs(p = activePool()) {
+  const inputs = {};
+  const bad = [];
+  for (const f of POOL_FIELDS) {
+    if (f.lsi === false) continue;
+    const raw = p.values[f.key].trim();
+    const v = Number(raw);
+    if (raw === "" || !Number.isFinite(v) || v < 0) bad.push(f);
+    inputs[f.key] = v;
+  }
+  return { inputs, bad };
+}
+
+/* Active pool's LSI inputs, or null (with a reason) when they can't be used. */
+function poolBase() {
+  if (!lsiAvailable()) return { base: null, reason: "Couldn't load orenda_formula_literal.js. Keep it in the same folder as this page." };
+  const { inputs, bad } = readPoolInputs();
+  if (bad.length) return { base: null, reason: `Fix ${bad.map((f) => f.label).join(", ")} in Pool data (numbers of 0 or more).` };
+  return { base: inputs, reason: "" };
+}
+
+/* =====================================================================
+ * 5. GRID
+ * ===================================================================== */
+const cellEls = []; // cellEls[row][col] → button
+
+const state = {
+  // Grid window of the active pool (each pool keeps its own scroll position).
+  get range() { return activePool().range; },
+  set range(r) { activePool().range = r; },
+  volumeGal: ACID_BASE_VOLUME_GAL, // active pool's volume; null when invalid
+  ph: PH_LEVELS[0],
+  ta: TA_LEVELS[0],
+};
+
+function renderChart() {
+  const table = $("chart");
+  table.textContent = "";
+  cellEls.length = 0;
+  // Keep cells legible when many columns are shown; .chart-scroll scrolls sideways.
+  table.style.minWidth = `calc(var(--corner-w) + ${TA_LEVELS.length} * var(--cell-min))`;
+
+  const caption = document.createElement("caption");
+  caption.textContent = "Rows: pH. Columns: Total Alkalinity (ppm). Select a cell for details; arrow keys move between cells.";
+  table.appendChild(caption);
+
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  const corner = document.createElement("th");
+  corner.className = "corner";
+  corner.scope = "col";
+  corner.innerHTML = "pH ↓<br>TA →";
+  hr.appendChild(corner);
+  for (const ta of TA_LEVELS) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = `${ta} ppm`;
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  PH_LEVELS.forEach((ph, r) => {
+    const tr = document.createElement("tr");
+    const th = document.createElement("th");
+    th.scope = "row";
+    th.textContent = fmtPh(ph);
+    tr.appendChild(th);
+    cellEls[r] = [];
+
+    TA_LEVELS.forEach((ta, c) => {
+      const td = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cell";
+      btn.dataset.row = r;
+      btn.dataset.col = c;
+      btn.tabIndex = -1;
+      btn.setAttribute("aria-pressed", "false");
+      let html = `<span class="val"></span>`;
+      if (acidAt(ph, ta)) html += `<span class="note"><span class="badge">Acid</span><span class="dose"></span></span>`;
+      btn.innerHTML = html;
+      btn.addEventListener("click", () => onCellClick(ph, ta));
+      td.appendChild(btn);
+      tr.appendChild(td);
+      cellEls[r][c] = btn;
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+}
+
+/* =====================================================================
+ * 5b. SCROLL BUTTONS — the grid stays GRID_ROWS × GRID_COLS; the arrow
+ *     buttons move the window one level along each axis.
+ * ===================================================================== */
+const SCROLLERS = [
+  { axis: PH_AXIS, prev: "ph-prev", next: "ph-next", minKey: "phMin", maxKey: "phMax", count: GRID_ROWS },
+  { axis: TA_AXIS, prev: "ta-prev", next: "ta-next", minKey: "taMin", maxKey: "taMax", count: GRID_COLS },
+];
+
+// Highest first level that still fits `count` levels on the axis.
+const maxStart = (axis, count) => snapTo(axis, axis.max - (count - 1) * axis.step);
+
+// Window of `count` levels starting at `start` (clamped so it fits) → [first, last].
+function windowAt(axis, start, count) {
+  const first = Math.min(snapTo(axis, start), maxStart(axis, count));
+  return [first, snapTo(axis, first + (count - 1) * axis.step)];
+}
+
+function setLevels() {
+  PH_LEVELS = axisLevels(PH_AXIS, state.range.phMin, state.range.phMax);
+  TA_LEVELS = axisLevels(TA_AXIS, state.range.taMin, state.range.taMax);
+}
+
+const nearestLevel = (levels, x) => levels.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
+
+/* Rebuild the grid for the current window. */
+function rebuildGrid() {
+  setLevels();
+  if (!PH_LEVELS.includes(state.ph)) state.ph = nearestLevel(PH_LEVELS, state.ph);
+  if (!TA_LEVELS.includes(state.ta)) state.ta = nearestLevel(TA_LEVELS, state.ta);
+  renderChart();
+  updateRangeUi();
+}
+
+function initScrollButtons() {
+  for (const sc of SCROLLERS) {
+    $(sc.prev).addEventListener("click", () => scrollWindow(sc, -1));
+    $(sc.next).addEventListener("click", () => scrollWindow(sc, +1));
+  }
+}
+
+/* Move one axis' window by `dir` levels (−1 or +1); no-op at either end. */
+function scrollWindow(sc, dir) {
+  const start = state.range[sc.minKey] + dir * sc.axis.step;
+  const [first, last] = windowAt(sc.axis, Math.max(start, sc.axis.min), sc.count);
+  if (first === state.range[sc.minKey]) return;
+  state.range[sc.minKey] = first;
+  state.range[sc.maxKey] = last;
+  rebuildGrid();
+  update();
+}
+
+/* Sync button states and labels with state.range. */
+function updateRangeUi() {
+  for (const sc of SCROLLERS) {
+    const atStart = state.range[sc.minKey] <= sc.axis.min;
+    const atEnd = state.range[sc.minKey] >= maxStart(sc.axis, sc.count);
+    // aria-disabled (not disabled) so keyboard focus stays on the button at the ends.
+    $(sc.prev).setAttribute("aria-disabled", String(atStart));
+    $(sc.next).setAttribute("aria-disabled", String(atEnd));
+  }
+  $("ph-range-text").innerHTML = `pH<br><strong>${fmtPh(state.range.phMin)}</strong><br>to<br><strong>${fmtPh(state.range.phMax)}</strong>`;
+  $("ta-range-text").innerHTML = `TA <strong>${state.range.taMin}–${state.range.taMax}</strong> ppm`;
+}
+
+/* Saved/shared range → full-size window starting at its first levels, or null. */
+function sanitizeRange(r) {
+  if (!r || typeof r !== "object" || !Number.isFinite(r.phMin) || !Number.isFinite(r.taMin)) return null;
+  const [phMin, phMax] = windowAt(PH_AXIS, r.phMin, GRID_ROWS);
+  const [taMin, taMax] = windowAt(TA_AXIS, r.taMin, GRID_COLS);
+  return { phMin, phMax, taMin, taMax };
+}
+
+/* Fill every cell with the active pool's calculated LSI, color and dose. */
+function updateGrid() {
+  const { base, reason } = poolBase();
+  const vol = state.volumeGal;
+
+  $("calc-note").textContent = base
+    ? `LSI for “${activeTitle()}” at each pH and TA: CH ${base.ch}, CYA ${base.cya}, borate ${base.borate}, ` +
+      `salt/TDS ${base.salt} ppm, ${base.tempF} °F.`
+    : `LSI values unavailable. ${reason}`;
+  $("dose-note").textContent = vol > 0
+    ? `Acid doses shown for “${activeTitle()}” (${fmtGal(vol)} gal)` +
+      (vol !== ACID_BASE_VOLUME_GAL ? `, scaled from the chart's ${fmtGal(ACID_BASE_VOLUME_GAL)} gal doses.` : ", the chart's own pool size.")
+    : `Acid doses shown unscaled, for the chart's ${fmtGal(ACID_BASE_VOLUME_GAL)} gal pool.`;
+
+  PH_LEVELS.forEach((ph, r) => TA_LEVELS.forEach((ta, c) => {
+    const el = cellEls[r][c];
+    const res = base ? computeLsi({ ...base, ph, ta }) : null;
+    const dose = scaleDose(acidAt(ph, ta), vol);
+    let label = `pH ${fmtPh(ph)}, TA ${ta} ppm: `;
+    if (res) {
+      const si = round2(res.si);
+      const st = classify(si);
+      el.querySelector(".val").textContent = fmtGridIndex(si);
+      el.style.background = st.color;
+      el.style.color = st.textColor;
+      el.classList.remove("na");
+      label += `LSI ${fmtIndex(si)}, ${st.status}`;
+    } else {
+      el.querySelector(".val").textContent = "—";
+      el.style.background = "";
+      el.style.color = "";
+      el.classList.add("na");
+      label += "LSI unavailable";
+    }
+    if (dose) {
+      el.querySelector(".dose").textContent = fmtDose(dose);
+      label += `. Acid: ${fmtDose(dose)}`;
+    }
+    el.title = label;
+    el.setAttribute("aria-label", label);
+  }));
+}
+
+function renderLegend() {
+  const ul = $("legend");
+  ul.textContent = "";
+  for (const st of STATUS_ORDER) {
+    const li = document.createElement("li");
+    li.innerHTML =
+      `<span class="swatch" style="background:${st.color}" aria-hidden="true"></span>` +
+      `<span><strong>${st.status}</strong><span class="range">${st.range}</span></span>`;
+    ul.appendChild(li);
+  }
+  const li = document.createElement("li");
+  li.innerHTML =
+    `<span class="swatch note-sw" aria-hidden="true"></span>` +
+    `<span><strong>Acid dose</strong><span class="range">Muriatic acid range from source chart</span></span>`;
+  ul.appendChild(li);
+}
+
+/* Highlight the selected cell; it is also the grid's single tab stop. */
+function highlight(selected) {
+  let focusTarget = null;
+  PH_LEVELS.forEach((ph, r) => TA_LEVELS.forEach((ta, c) => {
+    const el = cellEls[r][c];
+    const isSel = selected && selected[0] === ph && selected[1] === ta;
+    el.classList.toggle("selected", !!isSel);
+    el.setAttribute("aria-pressed", isSel ? "true" : "false");
+    if (isSel) focusTarget = el;
+  }));
+  if (!document.activeElement || !document.activeElement.classList.contains("cell")) {
+    setRovingTab(focusTarget || cellEls[0][0]);
+  }
+}
+
+function setRovingTab(target) {
+  for (const row of cellEls) for (const el of row) el.tabIndex = el === target ? 0 : -1;
+}
+
+function onCellClick(ph, ta) {
+  const r = PH_LEVELS.indexOf(ph), c = TA_LEVELS.indexOf(ta);
+  setRovingTab(cellEls[r][c]);
+  state.ph = ph;
+  state.ta = ta;
+  update();
+}
+
+function onGridKey(e) {
+  const el = e.target.closest(".cell");
+  if (!el) return;
+  let r = Number(el.dataset.row), c = Number(el.dataset.col);
+  const rows = PH_LEVELS.length, cols = TA_LEVELS.length;
+  switch (e.key) {
+    case "ArrowUp": r = Math.max(0, r - 1); break;
+    case "ArrowDown": r = Math.min(rows - 1, r + 1); break;
+    case "ArrowLeft": c = Math.max(0, c - 1); break;
+    case "ArrowRight": c = Math.min(cols - 1, c + 1); break;
+    case "Home": c = 0; if (e.ctrlKey) r = 0; break;
+    case "End": c = cols - 1; if (e.ctrlKey) r = rows - 1; break;
+    default: return;
+  }
+  e.preventDefault();
+  const next = cellEls[r][c];
+  setRovingTab(next);
+  next.focus();
+}
+
+/* =====================================================================
+ * 6. SELECTED CELL — details for the grid cell the user picked.
+ * ===================================================================== */
+function updateSelected() {
+  const box = $("result");
+  const fail = (text) => { box.innerHTML = `<div class="res-error" role="alert">${text}</div>`; };
+  const { ph, ta } = state;
+  highlight([ph, ta]);
+
+  const { base, reason } = poolBase();
+  if (!base) return fail(reason);
+  const res = computeLsi({ ...base, ph, ta });
+  if (!res) return fail("The formula can't produce an index here (no carbonate alkalinity left after CYA and borate).");
+
+  const si = round2(res.si);
+  const st = classify(si);
+  const dose = acidAt(ph, ta);
+  let acidHtml;
+  if (dose) {
+    const vol = state.volumeGal;
+    const scaled = scaleDose(dose, vol);
+    const volText = vol > 0
+      ? `for a ${fmtGal(vol)} gal pool` + (vol !== ACID_BASE_VOLUME_GAL
+          ? ` (chart: ${dose.minOz}–${dose.maxOz} oz for ${fmtGal(ACID_BASE_VOLUME_GAL)} gal)` : "")
+      : `for the chart's ${fmtGal(ACID_BASE_VOLUME_GAL)} gal pool (enter a valid volume to scale)`;
+    acidHtml = `<div class="res-acid has"><span class="badge">Acid</span> ${fmtDose(scaled)} (muriatic) ${volText}. Dose also depends on acid strength.</div>`;
+  } else {
+    acidHtml = `<div class="res-acid none">No acid dose for this cell: the source chart only gives doses for a few cells.</div>`;
+  }
+  const saltNote = base.salt === 0
+    ? `<div class="res-warn">Salt/TDS of 0 uses a different branch of the formula that hasn't been checked against the Orenda app. Enter your TDS if you know it.</div>`
+    : "";
+  box.innerHTML = `
+    <div class="res-head">
+      <div class="res-swatch" style="background:${st.color};color:${st.textColor}">
+        <div class="val">${fmtIndex(si)}</div>
+        <div class="st">${st.status}</div>
+      </div>
+      <div class="res-meta">
+        <strong>Calculated LSI</strong>
+        <span>pH ${fmtPh(ph)} · TA ${ta} ppm · ${base.tempF} °F</span>
+      </div>
+    </div>
+    <p class="res-explain">${st.explain}</p>
+    <dl class="kv">
+      <dt>Carbonate alkalinity</dt><dd>${res.carbonateAlkPpm.toFixed(1)} ppm</dd>
+      <dt>CYA + borate alkalinity</dt><dd>${res.cyaBorateAlkPpm.toFixed(1)} ppm</dd>
+    </dl>
+    ${acidHtml}
+    ${saltNote}`;
+}
+
+/* =====================================================================
+ * 7. POOL DATA PANEL — tabs, fields, add/delete.
+ * ===================================================================== */
+function renderPoolFields() {
+  const box = $("pool-fields");
+  box.textContent = "";
+
+  const nameLabel = document.createElement("label");
+  const nameSpan = Object.assign(document.createElement("span"), { className: "field-label", textContent: "Pool name" });
+  const nameInput = Object.assign(document.createElement("input"),
+    { type: "text", id: "pool-name", maxLength: MAX_NAME, autocomplete: "off" });
+  nameInput.addEventListener("input", () => {
+    activePool().name = nameInput.value;
+    renderTabs();
+    update();
+  });
+  nameLabel.append(nameSpan, nameInput);
+  box.appendChild(nameLabel);
+
+  for (const f of POOL_FIELDS) {
+    const label = document.createElement("label");
+    const span = Object.assign(document.createElement("span"),
+      { className: "field-label", textContent: f.unit ? `${f.label} (${f.unit})` : f.label });
+    const input = Object.assign(document.createElement("input"),
+      { type: "number", id: `pool-${f.key}`, step: f.step, min: 0, inputMode: "decimal" });
+    input.addEventListener("input", () => {
+      activePool().values[f.key] = input.value;
+      update();
+    });
+    label.append(span, input);
+    if (f.key === "vol") label.appendChild(Object.assign(document.createElement("span"), { className: "hint", id: "vol-hint" }));
+    box.appendChild(label);
+  }
+}
+
+function renderTabs() {
+  const box = $("pool-tabs");
+  box.textContent = "";
+  pools.forEach((p, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tab";
+    b.id = `pool-tab-${i}`;
+    b.dataset.idx = i;
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(i === activeIdx));
+    b.setAttribute("aria-controls", "pool-panel");
+    b.tabIndex = i === activeIdx ? 0 : -1;
+    b.textContent = b.title = poolTitle(p, i);
+    b.addEventListener("click", () => { selectPool(i); $(`pool-tab-${i}`).focus(); });
+    box.appendChild(b);
+  });
+  $("pool-panel").setAttribute("aria-labelledby", `pool-tab-${activeIdx}`);
+}
+
+function onTabKey(e) {
+  if (!e.target.classList.contains("tab")) return;
+  const n = pools.length;
+  let i = activeIdx;
+  switch (e.key) {
+    case "ArrowLeft": i = (i - 1 + n) % n; break;
+    case "ArrowRight": i = (i + 1) % n; break;
+    case "Home": i = 0; break;
+    case "End": i = n - 1; break;
+    default: return;
+  }
+  e.preventDefault();
+  selectPool(i);
+  $(`pool-tab-${i}`).focus();
+}
+
+function renderPoolPanel() {
+  const p = activePool();
+  $("pool-name").value = p.name;
+  for (const f of POOL_FIELDS) $(`pool-${f.key}`).value = p.values[f.key];
+  renderTabs();
+  $("delete-pool").hidden = pools.length < 2;
+  disarmDelete();
+}
+
+function selectPool(i) {
+  activeIdx = Math.max(0, Math.min(i, pools.length - 1));
+  rebuildGrid(); // restore this pool's scroll position
+  renderPoolPanel();
+  update();
+}
+
+function onAddPool(e) {
+  e.preventDefault();
+  const input = $("new-pool-name");
+  if (pools.length >= MAX_POOLS) {
+    setShareStatus(`You can keep up to ${MAX_POOLS} pools.`, true);
+    return;
+  }
+  pools.push(newPool(input.value.trim().slice(0, MAX_NAME) || `Pool ${pools.length + 1}`));
+  input.value = "";
+  selectPool(pools.length - 1);
+  $("pool-vol").focus();
+}
+
+// Two-step delete: first click arms, second click deletes.
+function disarmDelete() {
+  const b = $("delete-pool");
+  b.dataset.armed = "";
+  b.textContent = "Delete this pool";
+}
+function onDeletePool() {
+  const b = $("delete-pool");
+  if (pools.length < 2) return;
+  if (b.dataset.armed !== "1") {
+    b.dataset.armed = "1";
+    b.textContent = `Click again to delete “${activeTitle()}”`;
+    return;
+  }
+  pools.splice(activeIdx, 1);
+  selectPool(activeIdx > 0 ? activeIdx - 1 : 0);
+  $(`pool-tab-${activeIdx}`).focus();
+}
+
+function updateVolHint() {
+  const hint = $("vol-hint");
+  const v = state.volumeGal;
+  hint.classList.toggle("err", !v);
+  hint.textContent = v ? `≈ ${fmtGal(Math.round(v * 3.78541))} L` : "Enter a volume above 0.";
+}
+
+/* Recompute everything from current state: active pool, grid, selected cell. */
+function update() {
+  state.volumeGal = poolVolume();
+  updateVolHint();
+  updateGrid();
+  updateSelected();
+  saveLocal();
+}
+
+/* =====================================================================
+ * 8. PERSISTENCE (localStorage) & SHARE LINKS (URL fragment)
+ * ===================================================================== */
+const STORAGE_KEY = "poolWaterBalance.v1";
+let persistReady = false; // no saving until init() has applied saved/shared settings
+
+// Snapshot of every user input, including all pools.
+function getSettings() {
+  return {
+    v: 6,
+    ph: state.ph, ta: state.ta,
+    active: activeIdx,
+    pools: pools.map(poolSnapshot),
+  };
+}
+
+// Settings come from storage or a URL, so treat them as untrusted: only
+// accept grid values, booleans, short numeric strings and short names.
+const isNumStr = (v) => typeof v === "string" && /^-?\d{0,7}(\.\d{0,4})?$/.test(v);
+
+// fallbackRange: window for pools saved without their own (older formats).
+function sanitizePools(list, fallbackRange) {
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (const raw of list.slice(0, MAX_POOLS)) {
+    if (!raw || typeof raw !== "object") continue;
+    const p = newPool(typeof raw.name === "string" ? raw.name.slice(0, MAX_NAME) : "");
+    const vals = raw.values && typeof raw.values === "object" ? raw.values : {};
+    for (const f of POOL_FIELDS) if (isNumStr(vals[f.key])) p.values[f.key] = vals[f.key];
+    p.range = sanitizeRange(raw.range) || sanitizeRange(fallbackRange) || { ...DEFAULT_RANGE };
+    out.push(p);
+  }
+  return out.length ? out : null;
+}
+
+function applySettings(s) {
+  if (!s || typeof s !== "object") return;
+  // Older formats had one grid-wide range (s.range); it becomes each pool's window.
+  let list = sanitizePools(s.pools, s.range);
+  // Oldest saved format: a single unnamed pool in s.lsi + s.vol.
+  if (!list && s.lsi && typeof s.lsi === "object") list = sanitizePools([{ name: "My pool", values: { ...s.lsi, vol: s.vol } }], s.range);
+  if (list) {
+    pools.splice(0, pools.length, ...list);
+    activeIdx = Number.isInteger(s.active) && s.active >= 0 && s.active < pools.length ? s.active : 0;
+  }
+  // Selection: rebuildGrid() later snaps it into the active pool's window.
+  if (Number.isFinite(s.ph)) state.ph = snapTo(PH_AXIS, s.ph);
+  if (Number.isFinite(s.ta)) state.ta = snapTo(TA_AXIS, s.ta);
+}
+
+function loadLocal() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function saveLocal() {
+  if (!persistReady) return;
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(getSettings())); } catch { /* storage blocked */ }
+}
+
+/* Share / export encoding. Payload is "#s=" + one flag char + data, where
+ * the data is a positional JSON array (no key names):
+ *   [6, ph, ta, activePool,
+ *    [name, vol, ch, cya, borate, salt, tempF, firstPh, firstTa], …one per pool]
+ *   "j" → that JSON, URL-encoded
+ *   "z" → that JSON, deflate-raw compressed, then base64url
+ * firstPh/firstTa are the pool's scroll position (first row/column shown).
+ * The encoder emits whichever is shorter (deflate wins once there are a
+ * few pools). Older links still load: v5 (plus typed-lookup fields after
+ * ta), v4 (one grid-wide range, applied to every pool), v3 (no range) and
+ * v2 (v3 plus a show-pills flag).
+ * Bump SHARE_VERSION if the layout changes. */
+const SHARE_VERSION = 6;
+
+function encodeFields(s) {
+  return JSON.stringify([SHARE_VERSION, s.ph, s.ta, s.active,
+    ...s.pools.map((p) => [p.name, ...POOL_FIELDS.map((f) => p.values[f.key]), p.range.phMin, p.range.taMin])]);
+}
+function decodeFields(str) {
+  let a = JSON.parse(str);
+  if (!Array.isArray(a)) return null;
+  if (a[0] === 2) a = [3, ...a.slice(1, 6), ...a.slice(7)];          // drop v2's show-pills flag
+  if (a[0] === 3) a = [4, ...a.slice(1, 7), null, ...a.slice(7)];    // v3 had no grid range
+  if (a[0] === 4) {                                                  // v4: one range for all pools
+    const r = Array.isArray(a[7]) ? a[7] : [null, null, null, null];
+    a = [5, ...a.slice(1, 7), ...a.slice(8).map((p) => (Array.isArray(p) ? [...p.slice(0, 7), r[0], r[2]] : p))];
+  }
+  if (a[0] === 5) a = [6, a[1], a[2], ...a.slice(6)];                  // drop v5's typed-lookup fields
+  if (a[0] !== SHARE_VERSION || a.length < 5) return null;
+  const n = POOL_FIELDS.length;
+  return {
+    v: 6,
+    ph: a[1], ta: a[2],
+    active: a[3],
+    pools: a.slice(4).map((p) => (Array.isArray(p)
+      ? {
+          name: p[0],
+          values: Object.fromEntries(POOL_FIELDS.map((f, i) => [f.key, p[i + 1]])),
+          range: Number.isFinite(p[n + 1]) && Number.isFinite(p[n + 2]) ? { phMin: p[n + 1], taMin: p[n + 2] } : null,
+        }
+      : null)),
+  };
+}
+
+function toB64url(bytes) {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function fromB64url(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+async function deflateB64(str) {
+  if (typeof CompressionStream === "undefined") return null;
+  const stream = new Blob([str]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  return toB64url(new Uint8Array(await new Response(stream).arrayBuffer()));
+}
+async function inflateB64(b64) {
+  const stream = new Blob([fromB64url(b64)]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Response(stream).text();
+}
+
+async function encodeShare(s) {
+  const json = encodeFields(s);
+  const plain = "j" + encodeURIComponent(json);
+  const z = await deflateB64(json).catch(() => null);
+  return z && z.length + 1 < plain.length ? "z" + z : plain;
+}
+async function decodeShare(payload) {
+  const m = /^([jz])([A-Za-z0-9%._~!*'()-]*)$/.exec(payload);
+  if (!m) return null;
+  try {
+    return decodeFields(m[1] === "z" ? await inflateB64(m[2]) : decodeURIComponent(m[2]));
+  } catch { return null; }
+}
+
+function setShareStatus(text, isErr) {
+  const el = $("share-status");
+  el.textContent = text;
+  el.classList.toggle("err", !!isErr);
+}
+
+async function onShare() {
+  const base = location.href.split("#")[0];
+  const url = `${base}#s=${await encodeShare(getSettings())}`;
+  const box = $("share-url");
+  box.value = url;
+  box.hidden = false;
+  const what = pools.length === 1 ? "1 pool" : `${pools.length} pools`;
+  try {
+    await navigator.clipboard.writeText(url);
+    setShareStatus(`Link with ${what} copied to clipboard.`);
+  } catch {
+    box.focus();
+    box.select();
+    setShareStatus(`Copy the link above (${what}; clipboard access was blocked).`);
+  }
+}
+
+// Returns shared settings from the URL fragment, or null. Clears the
+// fragment afterwards so later edits don't leave a stale link in the bar.
+async function loadFromHash() {
+  const m = /^#s=(.*)$/.exec(location.hash);
+  if (!m) return null;
+  const s = await decodeShare(m[1]);
+  try { history.replaceState(null, "", location.href.split("#")[0]); } catch { /* ignore */ }
+  if (!s) setShareStatus("Couldn't read the shared link, so your saved inputs were used instead.", true);
+  else setShareStatus("Loaded pools and inputs from a shared link.");
+  return s;
+}
+
+function onReset() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+  persistReady = false;
+  location.replace(location.href.split("#")[0]);
+}
+
+async function init() {
+  renderPoolFields();
+  renderLegend();
+  initScrollButtons();
+  $("chart").addEventListener("keydown", onGridKey);
+  $("share-btn").addEventListener("click", onShare);
+  $("reset-btn").addEventListener("click", onReset);
+  $("add-pool-form").addEventListener("submit", onAddPool);
+  $("delete-pool").addEventListener("click", onDeletePool);
+  $("delete-pool").addEventListener("blur", disarmDelete);
+  $("pool-tabs").addEventListener("keydown", onTabKey);
+
+  // A shared link wins over this browser's saved inputs.
+  applySettings((await loadFromHash()) || loadLocal());
+
+  rebuildGrid();
+  renderPoolPanel();
+  update();
+  persistReady = true;
+  saveLocal();
+}
+
+/* =====================================================================
+ * 9. SELF-TEST — runs on load; failures show via console.assert.
+ * ===================================================================== */
+async function runSelfTests() {
+  const S = "Scale forming", I = "Ideal balance", A = "Acceptable balance", C = "Corrosive";
+  let count = 0, failed = 0;
+  const check = (cond, msg) => { count++; if (!cond) failed++; console.assert(cond, msg); };
+
+  // classify(): edges plus one value inside each band.
+  const cases = [[0.30, S], [0.51, S], [0, I], [0.29, I], [-0.01, A], [-0.29, A], [-0.30, C], [-0.31, C]];
+  for (const [v, want] of cases) {
+    const got = classify(v).status;
+    check(got === want, `classify(${v}): expected "${want}", got "${got}"`);
+  }
+
+  check(fmtGridIndex(0.26) === "0.26" && fmtGridIndex(-0.35) === "−0.35" && fmtGridIndex(0) === "0.00",
+    "grid values: no + on positives, − kept on negatives");
+
+  // Axis levels and range handling.
+  check(JSON.stringify(axisLevels(PH_AXIS, 7.4, 8.1)) === "[7.4,7.5,7.6,7.7,7.8,7.9,8,8.1]", "default pH levels should be exact");
+  check(JSON.stringify(axisLevels(TA_AXIS, 70, 100)) === "[70,80,90,100]", "default TA levels");
+  check(snapTo(PH_AXIS, 7.7000001) === 7.7 && snapTo(PH_AXIS, 99) === PH_AXIS.max && snapTo(TA_AXIS, 64) === 60, "snapTo should snap and clamp");
+  check(JSON.stringify(sanitizeRange({ phMin: 8.5, taMin: 190 })) === JSON.stringify({ phMin: 7.9, phMax: 8.6, taMin: 170, taMax: 200 }),
+    "saved window past the end should clamp to the last full window");
+  check(JSON.stringify(sanitizeRange({ phMin: 7.0, phMax: 7.2, taMin: 50, taMax: 60 })) === JSON.stringify({ phMin: 7, phMax: 7.7, taMin: 50, taMax: 80 }),
+    "saved range should expand to the fixed grid size");
+  check(sanitizeRange({ phMin: "x", taMin: 70 }) === null, "non-numeric range should be rejected");
+  check(PH_LEVELS.length === GRID_ROWS && TA_LEVELS.length === GRID_COLS, "grid size should stay fixed");
+  check(cellEls.length === GRID_ROWS && cellEls[0].length === GRID_COLS, "rendered grid should be GRID_ROWS × GRID_COLS");
+  {
+    const saved = { range: { ...state.range }, ph: state.ph, ta: state.ta };
+    const [ph, ta] = SCROLLERS;
+    persistReady = false; // don't save the test's scrolling
+    state.range = { ...state.range, phMin: PH_AXIS.min, phMax: snapTo(PH_AXIS, PH_AXIS.min + (GRID_ROWS - 1) * PH_AXIS.step) };
+    rebuildGrid();
+    scrollWindow(ph, -1);
+    check(state.range.phMin === PH_AXIS.min && $("ph-prev").getAttribute("aria-disabled") === "true", "▲ at the start should do nothing and be disabled");
+    scrollWindow(ph, +1);
+    check(state.range.phMin === 6.9 && state.range.phMax === 7.6 && PH_LEVELS.length === GRID_ROWS, "▼ should move the pH window by one level");
+    for (let i = 0; i < 40; i++) scrollWindow(ta, +1);
+    check(state.range.taMin === maxStart(TA_AXIS, GRID_COLS) && $("ta-next").getAttribute("aria-disabled") === "true" && TA_LEVELS.length === GRID_COLS,
+      "▶ should stop at the last full window");
+    state.range = saved.range; state.ph = saved.ph; state.ta = saved.ta;
+    rebuildGrid();
+
+    // Per-pool scroll position: scroll a temporary pool, switch away and back.
+    const home = activeIdx, homeRange = { ...state.range };
+    pools.push(newPool("tmp"));
+    selectPool(pools.length - 1);
+    for (let i = 0; i < 3; i++) scrollWindow(ph, +1);
+    const tmpRange = { ...state.range };
+    selectPool(home);
+    check(JSON.stringify(state.range) === JSON.stringify(homeRange) && PH_LEVELS[0] === homeRange.phMin,
+      "switching pools should restore that pool's window");
+    selectPool(pools.length - 1);
+    check(JSON.stringify(state.range) === JSON.stringify(tmpRange) && PH_LEVELS[0] === tmpRange.phMin && tmpRange.phMin !== homeRange.phMin,
+      "each pool should keep its own window");
+    pools.pop();
+    state.ph = saved.ph; state.ta = saved.ta;
+    selectPool(home);
+    persistReady = true;
+  }
+
+  // Volume scaling of acid doses.
+  const d0 = ACID["7.9|90"];
+  const same = scaleDose(d0, ACID_BASE_VOLUME_GAL);
+  check(same.minOz === 28 && same.maxOz === 76, "dose at chart volume should be unchanged");
+  const half = scaleDose(d0, ACID_BASE_VOLUME_GAL / 2);
+  check(half.minOz === 14 && half.maxOz === 38, `half volume should halve dose, got ${JSON.stringify(half)}`);
+  check(scaleDose(d0, null) === d0, "invalid volume should fall back to the chart dose");
+
+  if (lsiAvailable()) {
+    // Orenda formula vs. real-app calibration readings (from the formula file's notes).
+    const base = { ph: 7.5, ta: 80, ch: 250, cya: 30, borate: 0, salt: 3000, tempF: 80 };
+    const CAL = [
+      [{}, -0.39], [{ ph: 7.8 }, -0.10], [{ ch: 400 }, -0.20], [{ ta: 120 }, -0.20],
+      [{ cya: 60 }, -0.46], [{ tempF: 60 }, -0.56], [{ salt: 6000 }, -0.51],
+    ];
+    for (const [delta, want] of CAL) {
+      const r = computeLsi({ ...base, ...delta });
+      check(r && Math.abs(r.si - want) <= 0.01, `LSI ${JSON.stringify(delta)}: expected ≈${want}, got ${r && r.si}`);
+    }
+    // Every grid cell must show the active pool's calculated LSI.
+    const { base: pb } = poolBase();
+    if (pb) {
+      PH_LEVELS.forEach((ph, r) => TA_LEVELS.forEach((ta, c) => {
+        const res = computeLsi({ ...pb, ph, ta });
+        const want = res ? fmtGridIndex(round2(res.si)) : "—";
+        const got = cellEls[r][c].querySelector(".val").textContent;
+        check(got === want, `cell pH ${ph}/TA ${ta}: expected ${want}, got ${got}`);
+      }));
+    }
+  } else {
+    check(false, "orenda_formula_literal.js did not load");
+  }
+
+  // Share/export encoding round-trips, including several pools with awkward names.
+  const snap = getSettings();
+  const same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check(same2(decodeFields(encodeFields(snap)), snap), "positional share encoding should round-trip");
+  check(same2(await decodeShare(await encodeShare(snap)), snap), "share link payload should round-trip");
+  const multi = { ...snap, active: 1, pools: [newPool("Back*yard & spa ✓"), newPool("Lap pool #2 (indoor)"), newPool("")].map(poolSnapshot) };
+  multi.pools[1].values.vol = "12000";
+  multi.pools[1].range = { phMin: 7.9, taMin: 170 };
+  check(same2(await decodeShare(await encodeShare(multi)), multi), "multi-pool share payload should round-trip");
+  if (typeof CompressionStream !== "undefined") {
+    const z = await deflateB64(encodeFields(multi));
+    check(same2(await decodeShare("z" + z), multi), "deflate share payload should round-trip");
+  }
+  const v2 = JSON.stringify([2, 8, 90, 0, "8", "90", 1, 0, ["Old", "19000", "400", "60", "0", "3000", "86"]]);
+  const d2 = await decodeShare("j" + encodeURIComponent(v2));
+  check(d2 && d2.ph === 8 && d2.active === 0 && d2.pools[0].name === "Old" && d2.pools[0].values.vol === "19000",
+    "version 2 links should still load");
+  const v3 = JSON.stringify([3, 8, 90, 0, "8", "90", 0, ["Old3", "20000", "400", "60", "0", "3000", "86"]]);
+  const d3 = await decodeShare("j" + encodeURIComponent(v3));
+  check(d3 && d3.pools[0].range === null && d3.pools[0].name === "Old3" && d3.pools[0].values.vol === "20000",
+    "version 3 links should still load (default range)");
+  const v4 = JSON.stringify([4, 8, 90, 0, "8", "90", 0, [7.6, 8.3, 90, 120], ["A", "1", "2", "3", "0", "4", "80"], ["B", "1", "2", "3", "0", "4", "80"]]);
+  const d4 = await decodeShare("j" + encodeURIComponent(v4));
+  check(d4 && d4.pools.length === 2 && d4.pools.every((p) => p.range.phMin === 7.6 && p.range.taMin === 90),
+    "version 4 links: the grid-wide range should apply to every pool");
+  const v5 = JSON.stringify([5, 7.9, 150, 1, "7.85", "155", 1, ["A", "1", "2", "3", "0", "4", "80", 7.4, 70], ["B", "1", "2", "3", "0", "4", "80", 7.9, 150]]);
+  const d5 = await decodeShare("j" + encodeURIComponent(v5));
+  check(d5 && d5.ph === 7.9 && d5.ta === 150 && d5.active === 1 && d5.pools[1].range.phMin === 7.9 && d5.pools[1].range.taMin === 150,
+    "version 5 links should still load (typed-lookup fields dropped)");
+  check((await decodeShare("j" + encodeURIComponent("[9,7.4,70]"))) === null, "unknown share version should be rejected");
+  check(same2(sanitizePools([{ name: 5, values: { vol: "<b>", ch: "300" } }])[0].values,
+    { ...newPool("").values, ch: "300" }), "sanitizePools should drop bad values");
+
+  const msg = `Pool chart self-test: ${count - failed}/${count} passed`;
+  failed ? console.error(msg) : console.info(msg);
+}
+
+init().then(runSelfTests);
+</script>
+</body>
+</html>
