@@ -380,7 +380,21 @@ function fmtIndex(v) {
 // Grid cells: no "+" on positive values (negatives keep "−").
 function fmtGridIndex(v) { return fmtIndex(v).replace(/^\+/, ""); }
 function fmtPh(ph) { return Number.isInteger(ph) ? ph.toFixed(1) : String(ph); }
-function fmtDose(d) { return `Add ${d.minOz}–${d.maxOz} fl oz`; }
+// Acid amounts: fl oz below 1 gallon, gallons (128 fl oz, to 0.01 gal) from
+// 1 gallon up. Doses are whole fl oz already rounded inward (low end up, high
+// end down), so the range, slider ends and slider readout all show the same
+// amounts.
+const OZ_PER_GAL = 128;
+function acidAmount(oz) {
+  if (oz < OZ_PER_GAL) return { text: String(oz), unit: "fl oz" };
+  return { text: (oz / OZ_PER_GAL).toFixed(2), unit: "gal" };
+}
+function fmtAcid(oz) { const a = acidAmount(oz); return `${a.text} ${a.unit}`; }
+function fmtDose(d) {
+  const a = acidAmount(d.minOz), b = acidAmount(d.maxOz);
+  if (a.unit !== b.unit) return `Add ${a.text} ${a.unit}–${b.text} ${b.unit}`;
+  return a.text === b.text ? `Add ${a.text} ${a.unit}` : `Add ${a.text}–${b.text} ${a.unit}`;
+}
 function fmtGal(g) { return g.toLocaleString("en-US"); }
 function round2(v) { return Math.round(v * 100) / 100; }
 
@@ -714,7 +728,7 @@ function updateGrid() {
     : `LSI values unavailable. ${reason}`;
   const dc = doseContext();
   $("dose-note").textContent = dc.base
-    ? `Acid doses: fl oz of ${dc.acidPct}% muriatic acid for “${activeTitle()}” (${fmtGal(dc.vol)} gal) ` +
+    ? `Acid doses (fl oz, or gallons from 1 gal up) of ${dc.acidPct}% muriatic acid for “${activeTitle()}” (${fmtGal(dc.vol)} gal) ` +
       `for cells above ${DOSE_SHOW_ABOVE.toFixed(2)} (Scale forming or close to it): the low end brings LSI to ${fmtIndex(DOSE_LSI_START)}, the high end to ${fmtIndex(DOSE_LSI_FLOOR)} (just above Corrosive).`
     : `Acid doses unavailable. ${dc.reason}`;
 
@@ -872,8 +886,8 @@ function acidAdviceHtml(ph, ta, lsi) {
     return none("No acid: LSI is already 0.00 or lower, and acid would lower it further.");
   }
   doseCtx = { dc, ph, ta, sug };
-  const detail = `${sug.minOz} fl oz brings LSI to ${fmtIndex(DOSE_LSI_START)} (${lands(sug.min)}); ` +
-    `${sug.maxOz} fl oz to ${fmtIndex(DOSE_LSI_FLOOR)}, the lowest before Corrosive (${lands(sug.max)}).`;
+  const detail = `${fmtAcid(sug.minOz)} brings LSI to ${fmtIndex(DOSE_LSI_START)} (${lands(sug.min)}); ` +
+    `${fmtAcid(sug.maxOz)} to ${fmtIndex(DOSE_LSI_FLOOR)}, the lowest before Corrosive (${lands(sug.max)}).`;
   if (sug.kind === "ideal") {
     return none(`No acid needed: LSI is already ideal. If you lower pH anyway, ${fmtDose(sug).replace("Add", "add")} ${what}. ` +
       `<span class="dose-detail">${detail}</span> ${caveat}`) + doseSliderHtml(sug);
@@ -884,14 +898,15 @@ function acidAdviceHtml(ph, ta, lsi) {
 }
 
 function doseSliderHtml(sug) {
+  const lo = sug.minOz, hi = sug.maxOz;
   return `
     <div class="dose-pick">
       <label class="field-label" for="dose-slider">Your dose</label>
       <div class="dose-row">
-        <input type="range" id="dose-slider" min="${sug.minOz}" max="${sug.maxOz}" step="1">
+        <input type="range" id="dose-slider" min="${lo}" max="${hi}" step="1">
         <output id="dose-oz" for="dose-slider"></output>
       </div>
-      <div class="dose-ends" aria-hidden="true"><span>${sug.minOz} fl oz</span><span>${sug.maxOz} fl oz</span></div>
+      <div class="dose-ends" aria-hidden="true"><span>${fmtAcid(lo)}</span><span>${fmtAcid(hi)}</span></div>
       <dl class="kv dose-future" id="dose-future" aria-live="polite"></dl>
     </div>`;
 }
@@ -918,12 +933,12 @@ function renderDoseFuture() {
   if (!doseCtx || !el) return;
   const { dc, ph, ta } = doseCtx;
   const oz = Number(el.value);
-  $("dose-oz").textContent = `${oz} fl oz`;
+  $("dose-oz").textContent = fmtAcid(oz);
   const after = afterDose(dc, ph, ta, oz);
   const out = $("dose-future");
   if (!after) {
     out.innerHTML = `<dt>After this dose</dt><dd>couldn't calculate</dd>`;
-    el.setAttribute("aria-valuetext", `${oz} fl oz`);
+    el.setAttribute("aria-valuetext", fmtAcid(oz));
     return;
   }
   const lsi = round2(after.lsi);
@@ -935,7 +950,7 @@ function renderDoseFuture() {
     <dt>Carbonate alkalinity after</dt><dd>${after.carbAlk.toFixed(1)} ppm<span class="from">from ${before ? before.carbonateAlkPpm.toFixed(1) : "?"}</span></dd>
     <dt>LSI after</dt><dd><span class="lsi-chip" style="background:${st.color};color:${st.textColor}">${fmtIndex(lsi)} ${st.status}</span></dd>`;
   el.setAttribute("aria-valuetext",
-    `${oz} fl oz: pH ${after.targetPh.toFixed(2)}, total alkalinity ${Math.round(after.taAfter)} ppm, LSI ${fmtIndex(lsi)} ${st.status}`);
+    `${fmtAcid(oz)}: pH ${after.targetPh.toFixed(2)}, total alkalinity ${Math.round(after.taAfter)} ppm, LSI ${fmtIndex(lsi)} ${st.status}`);
 }
 
 /* =====================================================================
@@ -1343,6 +1358,14 @@ async function runSelfTests() {
     persistReady = true;
   }
 
+  // Acid amount formatting: fl oz under 1 gal, gallons from 1 gal; range ends round inward.
+  check(fmtDose({ minOz: 58, maxOz: 112 }) === "Add 58–112 fl oz", "fl oz range");
+  check(fmtDose({ minOz: 100, maxOz: 201 }) === "Add 100 fl oz–1.57 gal", `mixed range, got ${fmtDose({ minOz: 100, maxOz: 201 })}`);
+  check(fmtDose({ minOz: 130, maxOz: 300 }) === "Add 1.02–2.34 gal", `gallon range, got ${fmtDose({ minOz: 130, maxOz: 300 })}`);
+  check(fmtDose({ minOz: 128, maxOz: 256 }) === "Add 1.00–2.00 gal", "exact gallons");
+  check(fmtDose({ minOz: 130, maxOz: 131 }) === "Add 1.02 gal", `narrow gallon range collapses, got ${fmtDose({ minOz: 130, maxOz: 131 })}`);
+  check(fmtAcid(127) === "127 fl oz" && fmtAcid(150) === "1.17 gal", "single amounts");
+
   // Acid dosing: the dose range must land LSI where it says, scale with volume and acid strength.
   if (lsiAvailable() && dosingAvailable()) {
     const water = { ch: 500, cya: 65, borate: 0, salt: 3000, tempF: 80 };
@@ -1390,9 +1413,11 @@ async function runSelfTests() {
       sl.dispatchEvent(new Event("input"));
       const shown = $("dose-future").textContent;
       const after = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, Number(sl.max));
-      check($("dose-oz").textContent === `${sl.max} fl oz` && shown.includes(after.targetPh.toFixed(2)) && shown.includes(`${Math.round(after.taAfter)} ppm`),
+      check($("dose-oz").textContent === fmtAcid(Number(sl.max)) && shown.includes(after.targetPh.toFixed(2)) && shown.includes(`${Math.round(after.taAfter)} ppm`),
         "slider readout should show pH and TA after the chosen dose");
       check(round2(after.lsi) >= -0.29, "slider at max should keep LSI above −0.30");
+      const atMin = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, Number(sl.min));
+      check(round2(atMin.lsi) <= 0, "slider at min should bring LSI to 0.00 or lower");
       sl.value = keep;
       sl.dispatchEvent(new Event("input"));
       doseChoice.clear();
