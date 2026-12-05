@@ -86,12 +86,7 @@
   .cell:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
   .calc-note { margin: -4px 0 10px; font-size: .82rem; color: var(--muted); }
-  .note {
-    display: block; margin-top: 5px; width: 100%;
-    background: var(--note-bg); color: var(--note-text);
-    border-radius: 4px; padding: 3px 4px;
-    font-size: .7rem; font-weight: 600; line-height: 1.25;
-  }
+  .note { display: block; margin-top: 3px; font-size: .7rem; font-weight: 600; line-height: 1.2; opacity: .95; } /* acid dose text in a cell */
   .badge {
     display: inline-block; background: var(--note-text); color: #fff;
     border-radius: 3px; padding: 0 4px; margin-right: 3px;
@@ -120,7 +115,6 @@
   .legend li { display: flex; align-items: center; gap: 10px; font-size: .88rem; }
   .swatch { flex: none; width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(0,0,0,.12); }
   .legend .range { color: var(--muted); font-variant-numeric: tabular-nums; display: block; font-size: .8rem; }
-  .swatch.note-sw { background: var(--note-bg); }
 
   /* ---------- Forms ---------- */
   .field-label { font-size: .82rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; padding: 0; }
@@ -172,6 +166,15 @@
   .res-acid { border-radius: 6px; padding: 8px 10px; font-size: .9rem; }
   .res-acid.has { background: var(--note-bg); color: var(--note-text); font-weight: 600; }
   .res-acid.none { background: #f0f2f4; color: var(--muted); }
+  .res-acid .dose-detail { display: block; font-weight: 400; margin-top: 4px; }
+  .res-acid .hint { display: block; font-weight: 400; }
+  .dose-pick { margin-top: 14px; }
+  .dose-row { display: flex; align-items: center; gap: 10px; }
+  .dose-row input[type="range"] { flex: 1 1 auto; min-width: 0; margin: 0; accent-color: var(--note-text); cursor: pointer; }
+  .dose-row output { flex: none; width: 5.2rem; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .dose-ends { display: flex; justify-content: space-between; margin: 2px calc(5.2rem + 10px) 10px 0; font-size: .75rem; color: var(--muted); }
+  .dose-future dd .from { color: var(--muted); font-weight: 400; font-size: .8rem; margin-left: 4px; }
+  .lsi-chip { display: inline-block; padding: 1px 7px; border-radius: 4px; }
   .res-error { background: #fdecea; color: #8a1c14; border-radius: 6px; padding: 10px 12px; font-size: .9rem; }
 
   /* 4-column grid on narrow phones */
@@ -180,7 +183,7 @@
     :root { --corner-w: 2.4rem; --cell-min: 3.55rem; --phcol-w: 2.4rem; }
     .cell { padding: 6px 2px 5px; min-height: 3.8rem; }
     .cell .val { font-size: .95rem; }
-    .note { font-size: .6rem; padding: 2px; }
+    .note { font-size: .6rem; }
   }
 
 
@@ -203,7 +206,7 @@
   <header>
     <div>
       <h1>Pool Water Balance Chart</h1>
-      <p>Calculated LSI by pH and Total Alkalinity for your pool, with acid dosing from the source chart.</p>
+      <p>Calculated LSI by pH and Total Alkalinity for your pool, with acid dose ranges for water that is scale forming or close to it.</p>
     </div>
     <div class="header-actions no-print">
       <button type="button" class="plain" id="share-btn">Share link</button>
@@ -251,8 +254,8 @@
 
     <section class="card" id="pool" aria-labelledby="pool-h">
       <h2 id="pool-h">Pool data</h2>
-      <p class="lsi-intro">Volume scales the acid doses. The water test sets the LSI values in the grid
-        (Orenda formula, <code>orenda_formula_literal.js</code>); pH and TA come from the grid.</p>
+      <p class="lsi-intro">Volume and acid strength set the acid doses. The water test sets the LSI values in the grid;
+        pH and TA come from the grid.</p>
       <div class="tabs" role="tablist" aria-label="Pools" id="pool-tabs"></div>
       <div role="tabpanel" id="pool-panel">
         <div class="lsi-grid" id="pool-fields"></div>
@@ -309,16 +312,14 @@ function axisLevels(axis, lo, hi) {
 let PH_LEVELS = axisLevels(PH_AXIS, DEFAULT_RANGE.phMin, DEFAULT_RANGE.phMax);
 let TA_LEVELS = axisLevels(TA_AXIS, DEFAULT_RANGE.taMin, DEFAULT_RANGE.taMax);
 
-// Acid dosing recommendations from the source chart (ounces of acid,
-// min–max range). Key: "pH|TA".
-const ACID = {
-  "7.9|90": { minOz: 28, maxOz: 76 },
-  "8.0|80": { minOz: 26, maxOz: 65 },
-  "8.0|90": { minOz: 37, maxOz: 82 },
-};
-// Pool size the ACID doses above were written for. Doses are scaled
-// linearly by (pool volume ÷ this) for other pool sizes.
-const ACID_BASE_VOLUME_GAL = 38000;
+// Acid dose range targets: the least acid brings LSI down to DOSE_LSI_START;
+// the most acid brings it to the lowest LSI still above −0.30 (Corrosive),
+// which displays as −0.29 (Acceptable).
+const DOSE_LSI_START = 0.00;
+const DOSE_LSI_FLOOR = -0.29;
+// Cells whose (rounded) LSI is above this get a recommended acid dose:
+// Scale forming, or close to it.
+const DOSE_SHOW_ABOVE = 0.25;
 
 /* =====================================================================
  * 2. STATUS CLASSIFICATION — mirrors the spreadsheet's conditional
@@ -371,15 +372,6 @@ function classify(value) {
  * ===================================================================== */
 const $ = (id) => document.getElementById(id);
 
-// Numeric match on the "pH|TA" key, so "8.0|80" matches pH 8 without string tricks.
-function acidAt(ph, ta) {
-  for (const [key, dose] of Object.entries(ACID)) {
-    const [p, t] = key.split("|").map(Number);
-    if (p === ph && t === ta) return dose;
-  }
-  return null;
-}
-
 function fmtIndex(v) {
   const abs = Math.abs(v).toFixed(2);
   if (abs === "0.00") return "0.00";
@@ -388,17 +380,9 @@ function fmtIndex(v) {
 // Grid cells: no "+" on positive values (negatives keep "−").
 function fmtGridIndex(v) { return fmtIndex(v).replace(/^\+/, ""); }
 function fmtPh(ph) { return Number.isInteger(ph) ? ph.toFixed(1) : String(ph); }
-function fmtDose(d) { return `Add ${d.minOz}–${d.maxOz} oz acid`; }
+function fmtDose(d) { return `Add ${d.minOz}–${d.maxOz} fl oz`; }
 function fmtGal(g) { return g.toLocaleString("en-US"); }
 function round2(v) { return Math.round(v * 100) / 100; }
-
-/* Scale a chart dose to a pool volume (gal), rounded to whole ounces
- * (never below 1 oz). An invalid/missing volume returns the chart dose. */
-function scaleDose(d, volumeGal) {
-  if (!d || !(volumeGal > 0)) return d;
-  const k = volumeGal / ACID_BASE_VOLUME_GAL;
-  return { minOz: Math.max(1, Math.round(d.minOz * k)), maxOz: Math.max(1, Math.round(d.maxOz * k)) };
-}
 
 /* =====================================================================
  * 4. LSI & POOLS — orendaCalculateLSI() from orenda_formula_literal.js,
@@ -408,12 +392,13 @@ function scaleDose(d, volumeGal) {
 // conditions under which the formula best reproduces the original source
 // chart's index values (all 21 within 0.006).
 const POOL_FIELDS = [
-  { key: "vol",    label: "Pool volume",         unit: "gal", value: ACID_BASE_VOLUME_GAL, step: 500, lsi: false },
+  { key: "vol",    label: "Pool volume",         unit: "gal", value: 38000, step: 500, lsi: false },
   { key: "ch",     label: "Calcium Hardness",    unit: "ppm", value: 500,  step: 1 },
   { key: "cya",    label: "Cyanuric Acid (CYA)", unit: "ppm", value: 65,   step: 1 },
   { key: "borate", label: "Borate",              unit: "ppm", value: 0,    step: 1 },
   { key: "salt",   label: "Salt / TDS",          unit: "ppm", value: 3000, step: 100 },
   { key: "tempF",  label: "Water temperature",   unit: "°F",  value: 80,   step: 1 },
+  { key: "acid",   label: "Muriatic acid strength", unit: "%", value: 31.45, step: 0.01, lsi: false },
 ];
 const MAX_POOLS = 20;
 const MAX_NAME = 40;
@@ -459,6 +444,97 @@ function poolVolume(p = activePool()) {
   const v = Number(raw);
   return raw !== "" && Number.isFinite(v) && v > 0 ? v : null;
 }
+function poolAcidPct(p = activePool()) {
+  const raw = p.values.acid.trim();
+  const v = Number(raw);
+  return raw !== "" && Number.isFinite(v) && v > 0 && v <= 100 ? v : null;
+}
+
+/* =====================================================================
+ * 4b. ACID DOSING — orendaCalculateDosages() from orenda_formula_literal.js
+ *     (mode 1 = muriatic acid). Its `doseGallons` output is actually fluid
+ *     ounces: grams ÷ specific gravity = mL, × 4.22675/1000 = cups, × 8.
+ * ===================================================================== */
+const dosingAvailable = () => typeof orendaCalculateDosages === "function";
+const ACID_MODE_MURIATIC = 1;
+
+/* Water after adding acid to bring pH from `ph` down to `targetPh`:
+ * { flOz, targetPh, taAfter, lsi } or null. Acid also consumes alkalinity,
+ * so the LSI afterwards uses the lowered TA. */
+function afterAcid(dc, ph, ta, targetPh) {
+  const b = dc.base;
+  const d = orendaCalculateDosages(ACID_MODE_MURIATIC, dc.vol / 1000, ph, targetPh, b.tempF, ta,
+    b.ch, b.cya, b.salt, b.borate, dc.acidPct);
+  if (!d || d.aborted || !Number.isFinite(d.doseGallons)) return null;
+  const taAfter = ta - d.deltaEqPerL * PPM_PER_EQ_L;
+  const r = taAfter > 0 ? computeLsi({ ...b, ph: targetPh, ta: taAfter }) : null;
+  return { flOz: d.doseGallons, targetPh, taAfter, lsi: r ? r.si : -Infinity, carbAlk: r ? r.carbonateAlkPpm : 0 };
+}
+
+/* Least acid that brings LSI down to `targetLsi`: bisect on the target pH
+ * (LSI after dosing falls as target pH falls). Returns afterAcid() at the
+ * found pH, or null if it can't be reached within 3 pH units. */
+function acidToReach(dc, ph, ta, targetLsi) {
+  let lo = Math.max(ph - 3, 0), hi = ph;
+  const atLo = afterAcid(dc, ph, ta, lo);
+  if (!atLo || atLo.lsi > targetLsi) return null;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    const m = afterAcid(dc, ph, ta, mid);
+    if (!m) return null;
+    if (m.lsi > targetLsi) hi = mid; else lo = mid;
+  }
+  return afterAcid(dc, ph, ta, lo);
+}
+
+/* Water after adding `oz` fl oz of acid (inverse of afterAcid): bisect on the
+ * target pH until the dose matches. Same fields as afterAcid(), or null. */
+function afterDose(dc, ph, ta, oz) {
+  if (!(oz > 0)) {
+    const r = computeLsi({ ...dc.base, ph, ta });
+    return r ? { flOz: 0, targetPh: ph, taAfter: ta, lsi: r.si, carbAlk: r.carbonateAlkPpm } : null;
+  }
+  let lo = Math.max(ph - 3, 0), hi = ph; // more acid ⇔ lower target pH
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    const m = afterAcid(dc, ph, ta, mid);
+    if (!m) return null;
+    if (m.flOz > oz) lo = mid; else hi = mid;
+  }
+  return afterAcid(dc, ph, ta, (lo + hi) / 2);
+}
+
+/* Acid suggestion for one cell, given its current LSI:
+ *   { kind: "scale" | "near" | "ideal", minOz, maxOz, min, max }
+ *       minOz: least acid that brings LSI to 0.00 (DOSE_LSI_START)
+ *       maxOz: most acid that keeps LSI above −0.30 (shows as −0.29)
+ *       "scale" = Scale forming; "near" = above DOSE_SHOW_ABOVE (both get a
+ *       recommended dose); "ideal" = optional
+ *   { kind: "low" } — LSI already 0.00 or lower: acid only lowers it further
+ *   null            — couldn't calculate
+ * The 0.0049 offsets make the rounded LSI read exactly 0.00 / −0.29; the
+ * doses round inward (min up, max down) so both ends stay on target. */
+function acidSuggestion(dc, ph, ta, lsi) {
+  const r = round2(lsi);
+  if (r <= DOSE_LSI_START) return { kind: "low" };
+  const min = acidToReach(dc, ph, ta, DOSE_LSI_START + 0.0049);
+  const max = acidToReach(dc, ph, ta, DOSE_LSI_FLOOR - 0.0049);
+  if (!min || !max) return null;
+  const minOz = Math.ceil(min.flOz);
+  const maxOz = Math.max(minOz, Math.floor(max.flOz));
+  const kind = classify(r) === STATUS.SCALE ? "scale" : r > DOSE_SHOW_ABOVE ? "near" : "ideal";
+  return { kind, minOz, maxOz, min, max };
+}
+
+/* Everything dosing needs for the active pool, or { reason } if unavailable. */
+function doseContext() {
+  const { base, reason } = poolBase();
+  if (!base) return { reason };
+  if (!dosingAvailable()) return { reason: "The formula script has no dosing calculator." };
+  const vol = poolVolume(), acidPct = poolAcidPct();
+  if (!vol || !acidPct) return { reason: "Enter a pool volume above 0 and an acid strength between 0 and 100%." };
+  return { base, vol, acidPct };
+}
 
 /* LSI inputs of a pool → { inputs, bad } where bad lists invalid field defs. */
 function readPoolInputs(p = activePool()) {
@@ -476,7 +552,7 @@ function readPoolInputs(p = activePool()) {
 
 /* Active pool's LSI inputs, or null (with a reason) when they can't be used. */
 function poolBase() {
-  if (!lsiAvailable()) return { base: null, reason: "Couldn't load orenda_formula_literal.js. Keep it in the same folder as this page." };
+  if (!lsiAvailable()) return { base: null, reason: "Couldn't load the formula script. Keep it in the same folder as this page." };
   const { inputs, bad } = readPoolInputs();
   if (bad.length) return { base: null, reason: `Fix ${bad.map((f) => f.label).join(", ")} in Pool data (numbers of 0 or more).` };
   return { base: inputs, reason: "" };
@@ -491,7 +567,7 @@ const state = {
   // Grid window of the active pool (each pool keeps its own scroll position).
   get range() { return activePool().range; },
   set range(r) { activePool().range = r; },
-  volumeGal: ACID_BASE_VOLUME_GAL, // active pool's volume; null when invalid
+  volumeGal: null,                 // active pool's volume; null when invalid
   ph: PH_LEVELS[0],
   ta: TA_LEVELS[0],
 };
@@ -542,7 +618,7 @@ function renderChart() {
       btn.tabIndex = -1;
       btn.setAttribute("aria-pressed", "false");
       let html = `<span class="val"></span>`;
-      if (acidAt(ph, ta)) html += `<span class="note"><span class="badge">Acid</span><span class="dose"></span></span>`;
+      html += `<span class="note" hidden><span class="dose"></span></span>`;
       btn.innerHTML = html;
       btn.addEventListener("click", () => onCellClick(ph, ta));
       td.appendChild(btn);
@@ -636,15 +712,16 @@ function updateGrid() {
     ? `LSI for “${activeTitle()}” at each pH and TA: CH ${base.ch}, CYA ${base.cya}, borate ${base.borate}, ` +
       `salt/TDS ${base.salt} ppm, ${base.tempF} °F.`
     : `LSI values unavailable. ${reason}`;
-  $("dose-note").textContent = vol > 0
-    ? `Acid doses shown for “${activeTitle()}” (${fmtGal(vol)} gal)` +
-      (vol !== ACID_BASE_VOLUME_GAL ? `, scaled from the chart's ${fmtGal(ACID_BASE_VOLUME_GAL)} gal doses.` : ", the chart's own pool size.")
-    : `Acid doses shown unscaled, for the chart's ${fmtGal(ACID_BASE_VOLUME_GAL)} gal pool.`;
+  const dc = doseContext();
+  $("dose-note").textContent = dc.base
+    ? `Acid doses: fl oz of ${dc.acidPct}% muriatic acid for “${activeTitle()}” (${fmtGal(dc.vol)} gal) ` +
+      `for cells above ${DOSE_SHOW_ABOVE.toFixed(2)} (Scale forming or close to it): the low end brings LSI to ${fmtIndex(DOSE_LSI_START)}, the high end to ${fmtIndex(DOSE_LSI_FLOOR)} (just above Corrosive).`
+    : `Acid doses unavailable. ${dc.reason}`;
 
   PH_LEVELS.forEach((ph, r) => TA_LEVELS.forEach((ta, c) => {
     const el = cellEls[r][c];
     const res = base ? computeLsi({ ...base, ph, ta }) : null;
-    const dose = scaleDose(acidAt(ph, ta), vol);
+    let dose = null;
     let label = `pH ${fmtPh(ph)}, TA ${ta} ppm: `;
     if (res) {
       const si = round2(res.si);
@@ -654,6 +731,10 @@ function updateGrid() {
       el.style.color = st.textColor;
       el.classList.remove("na");
       label += `LSI ${fmtIndex(si)}, ${st.status}`;
+      if (dc.base && si > DOSE_SHOW_ABOVE) {
+        const sug = acidSuggestion(dc, ph, ta, res.si);
+        if (sug && sug.kind !== "low") dose = { minOz: sug.minOz, maxOz: sug.maxOz };
+      }
     } else {
       el.querySelector(".val").textContent = "—";
       el.style.background = "";
@@ -661,9 +742,11 @@ function updateGrid() {
       el.classList.add("na");
       label += "LSI unavailable";
     }
+    const note = el.querySelector(".note");
+    note.hidden = !dose;
     if (dose) {
-      el.querySelector(".dose").textContent = fmtDose(dose);
-      label += `. Acid: ${fmtDose(dose)}`;
+      el.querySelector(".dose").textContent = `${fmtDose(dose)} acid`;
+      label += `. Acid: ${fmtDose(dose)} of muriatic acid`;
     }
     el.title = label;
     el.setAttribute("aria-label", label);
@@ -680,11 +763,6 @@ function renderLegend() {
       `<span><strong>${st.status}</strong><span class="range">${st.range}</span></span>`;
     ul.appendChild(li);
   }
-  const li = document.createElement("li");
-  li.innerHTML =
-    `<span class="swatch note-sw" aria-hidden="true"></span>` +
-    `<span><strong>Acid dose</strong><span class="range">Muriatic acid range from source chart</span></span>`;
-  ul.appendChild(li);
 }
 
 /* Highlight the selected cell; it is also the grid's single tab stop. */
@@ -750,21 +828,9 @@ function updateSelected() {
 
   const si = round2(res.si);
   const st = classify(si);
-  const dose = acidAt(ph, ta);
-  let acidHtml;
-  if (dose) {
-    const vol = state.volumeGal;
-    const scaled = scaleDose(dose, vol);
-    const volText = vol > 0
-      ? `for a ${fmtGal(vol)} gal pool` + (vol !== ACID_BASE_VOLUME_GAL
-          ? ` (chart: ${dose.minOz}–${dose.maxOz} oz for ${fmtGal(ACID_BASE_VOLUME_GAL)} gal)` : "")
-      : `for the chart's ${fmtGal(ACID_BASE_VOLUME_GAL)} gal pool (enter a valid volume to scale)`;
-    acidHtml = `<div class="res-acid has"><span class="badge">Acid</span> ${fmtDose(scaled)} (muriatic) ${volText}. Dose also depends on acid strength.</div>`;
-  } else {
-    acidHtml = `<div class="res-acid none">No acid dose for this cell: the source chart only gives doses for a few cells.</div>`;
-  }
+  const acidHtml = acidAdviceHtml(ph, ta, res.si);
   const saltNote = base.salt === 0
-    ? `<div class="res-warn">Salt/TDS of 0 uses a different branch of the formula that hasn't been checked against the Orenda app. Enter your TDS if you know it.</div>`
+    ? `<div class="res-warn">Salt/TDS of 0 uses a different branch of the formula that hasn't been checked against real readings. Enter your TDS if you know it.</div>`
     : "";
   box.innerHTML = `
     <div class="res-head">
@@ -784,6 +850,92 @@ function updateSelected() {
     </dl>
     ${acidHtml}
     ${saltNote}`;
+  wireDoseSlider();
+}
+
+/* Acid advice for the selected cell (dose range plus where it lands), followed
+ * by a dose slider whenever there is a range. Sets doseCtx for the slider. */
+let doseCtx = null;              // { dc, ph, ta, sug } for the slider, or null
+const doseChoice = new Map();    // "pool|pH|TA" → chosen fl oz (this session only)
+
+function acidAdviceHtml(ph, ta, lsi) {
+  doseCtx = null;
+  const none = (t) => `<div class="res-acid none">${t}</div>`;
+  const dc = doseContext();
+  if (!dc.base) return none(`Acid dose unavailable. ${dc.reason}`);
+  const sug = acidSuggestion(dc, ph, ta, lsi);
+  if (!sug) return none("Couldn't calculate an acid dose for this cell.");
+  const lands = (x) => `pH ≈ ${x.targetPh.toFixed(2)}, TA ≈ ${Math.round(x.taAfter)} ppm`;
+  const what = `of ${dc.acidPct}% muriatic acid for ${fmtGal(dc.vol)} gal`;
+  const caveat = `<span class="hint">Calculated dose (medium confidence; not checked against real readings).</span>`;
+  if (sug.kind === "low") {
+    return none("No acid: LSI is already 0.00 or lower, and acid would lower it further.");
+  }
+  doseCtx = { dc, ph, ta, sug };
+  const detail = `${sug.minOz} fl oz brings LSI to ${fmtIndex(DOSE_LSI_START)} (${lands(sug.min)}); ` +
+    `${sug.maxOz} fl oz to ${fmtIndex(DOSE_LSI_FLOOR)}, the lowest before Corrosive (${lands(sug.max)}).`;
+  if (sug.kind === "ideal") {
+    return none(`No acid needed: LSI is already ideal. If you lower pH anyway, ${fmtDose(sug).replace("Add", "add")} ${what}. ` +
+      `<span class="dose-detail">${detail}</span> ${caveat}`) + doseSliderHtml(sug);
+  }
+  const why = sug.kind === "near" ? ` LSI is close to Scale forming (above ${DOSE_SHOW_ABOVE.toFixed(2)}).` : "";
+  return `<div class="res-acid has"><span class="badge">Acid</span> ${fmtDose(sug)} ${what}.${why}
+    <span class="dose-detail">${detail}</span> ${caveat}</div>` + doseSliderHtml(sug);
+}
+
+function doseSliderHtml(sug) {
+  return `
+    <div class="dose-pick">
+      <label class="field-label" for="dose-slider">Your dose</label>
+      <div class="dose-row">
+        <input type="range" id="dose-slider" min="${sug.minOz}" max="${sug.maxOz}" step="1">
+        <output id="dose-oz" for="dose-slider"></output>
+      </div>
+      <div class="dose-ends" aria-hidden="true"><span>${sug.minOz} fl oz</span><span>${sug.maxOz} fl oz</span></div>
+      <dl class="kv dose-future" id="dose-future" aria-live="polite"></dl>
+    </div>`;
+}
+
+/* Hook up the slider rendered by acidAdviceHtml(); keeps the chosen dose per
+ * pool and cell, clamped into the current range. */
+function wireDoseSlider() {
+  const el = $("dose-slider");
+  if (!doseCtx || !el) return;
+  const { sug } = doseCtx;
+  const key = `${activeIdx}|${doseCtx.ph}|${doseCtx.ta}`;
+  const saved = doseChoice.get(key);
+  el.value = Number.isFinite(saved) ? Math.min(Math.max(saved, sug.minOz), sug.maxOz) : sug.minOz;
+  el.addEventListener("input", () => {
+    doseChoice.set(key, Number(el.value));
+    renderDoseFuture();
+  });
+  renderDoseFuture();
+}
+
+/* Readout under the slider: pH, alkalinity and LSI after the chosen dose. */
+function renderDoseFuture() {
+  const el = $("dose-slider");
+  if (!doseCtx || !el) return;
+  const { dc, ph, ta } = doseCtx;
+  const oz = Number(el.value);
+  $("dose-oz").textContent = `${oz} fl oz`;
+  const after = afterDose(dc, ph, ta, oz);
+  const out = $("dose-future");
+  if (!after) {
+    out.innerHTML = `<dt>After this dose</dt><dd>couldn't calculate</dd>`;
+    el.setAttribute("aria-valuetext", `${oz} fl oz`);
+    return;
+  }
+  const lsi = round2(after.lsi);
+  const st = classify(lsi);
+  const before = computeLsi({ ...dc.base, ph, ta });
+  out.innerHTML = `
+    <dt>pH after</dt><dd>${after.targetPh.toFixed(2)}<span class="from">from ${fmtPh(ph)}</span></dd>
+    <dt>Total alkalinity after</dt><dd>${Math.round(after.taAfter)} ppm<span class="from">from ${ta}</span></dd>
+    <dt>Carbonate alkalinity after</dt><dd>${after.carbAlk.toFixed(1)} ppm<span class="from">from ${before ? before.carbonateAlkPpm.toFixed(1) : "?"}</span></dd>
+    <dt>LSI after</dt><dd><span class="lsi-chip" style="background:${st.color};color:${st.textColor}">${fmtIndex(lsi)} ${st.status}</span></dd>`;
+  el.setAttribute("aria-valuetext",
+    `${oz} fl oz: pH ${after.targetPh.toFixed(2)}, total alkalinity ${Math.round(after.taAfter)} ppm, LSI ${fmtIndex(lsi)} ${st.status}`);
 }
 
 /* =====================================================================
@@ -930,7 +1082,7 @@ let persistReady = false; // no saving until init() has applied saved/shared set
 // Snapshot of every user input, including all pools.
 function getSettings() {
   return {
-    v: 6,
+    v: 7,
     ph: state.ph, ta: state.ta,
     active: activeIdx,
     pools: pools.map(poolSnapshot),
@@ -984,17 +1136,18 @@ function saveLocal() {
 
 /* Share / export encoding. Payload is "#s=" + one flag char + data, where
  * the data is a positional JSON array (no key names):
- *   [6, ph, ta, activePool,
- *    [name, vol, ch, cya, borate, salt, tempF, firstPh, firstTa], …one per pool]
+ *   [7, ph, ta, activePool,
+ *    [name, vol, ch, cya, borate, salt, tempF, acidPct, firstPh, firstTa], …one per pool]
  *   "j" → that JSON, URL-encoded
  *   "z" → that JSON, deflate-raw compressed, then base64url
  * firstPh/firstTa are the pool's scroll position (first row/column shown).
  * The encoder emits whichever is shorter (deflate wins once there are a
- * few pools). Older links still load: v5 (plus typed-lookup fields after
+ * few pools). Older links still load: v6 (no acid strength; default used),
+ * v5 (plus typed-lookup fields after
  * ta), v4 (one grid-wide range, applied to every pool), v3 (no range) and
  * v2 (v3 plus a show-pills flag).
  * Bump SHARE_VERSION if the layout changes. */
-const SHARE_VERSION = 6;
+const SHARE_VERSION = 7;
 
 function encodeFields(s) {
   return JSON.stringify([SHARE_VERSION, s.ph, s.ta, s.active,
@@ -1010,10 +1163,14 @@ function decodeFields(str) {
     a = [5, ...a.slice(1, 7), ...a.slice(8).map((p) => (Array.isArray(p) ? [...p.slice(0, 7), r[0], r[2]] : p))];
   }
   if (a[0] === 5) a = [6, a[1], a[2], ...a.slice(6)];                  // drop v5's typed-lookup fields
+  if (a[0] === 6) {                                                  // v6 had no acid strength
+    const acidDefault = String(POOL_FIELDS.find((f) => f.key === "acid").value);
+    a = [7, ...a.slice(1, 4), ...a.slice(4).map((p) => (Array.isArray(p) ? [...p.slice(0, 7), acidDefault, ...p.slice(7)] : p))];
+  }
   if (a[0] !== SHARE_VERSION || a.length < 5) return null;
   const n = POOL_FIELDS.length;
   return {
-    v: 6,
+    v: 7,
     ph: a[1], ta: a[2],
     active: a[3],
     pools: a.slice(4).map((p) => (Array.isArray(p)
@@ -1186,13 +1343,63 @@ async function runSelfTests() {
     persistReady = true;
   }
 
-  // Volume scaling of acid doses.
-  const d0 = ACID["7.9|90"];
-  const same = scaleDose(d0, ACID_BASE_VOLUME_GAL);
-  check(same.minOz === 28 && same.maxOz === 76, "dose at chart volume should be unchanged");
-  const half = scaleDose(d0, ACID_BASE_VOLUME_GAL / 2);
-  check(half.minOz === 14 && half.maxOz === 38, `half volume should halve dose, got ${JSON.stringify(half)}`);
-  check(scaleDose(d0, null) === d0, "invalid volume should fall back to the chart dose");
+  // Acid dosing: the dose range must land LSI where it says, scale with volume and acid strength.
+  if (lsiAvailable() && dosingAvailable()) {
+    const water = { ch: 500, cya: 65, borate: 0, salt: 3000, tempF: 80 };
+    const dc = { base: water, vol: 38000, acidPct: 31.45 };
+    const lsiAt = (ph, ta) => computeLsi({ ...water, ph, ta }).si;
+    const sug = acidSuggestion(dc, 8.1, 100, lsiAt(8.1, 100));
+    check(sug && sug.kind === "scale" && sug.minOz > 0 && sug.maxOz > sug.minOz, `scale cell should get a dose range, got ${JSON.stringify(sug && { k: sug.kind, a: sug.minOz, b: sug.maxOz })}`);
+    if (sug && sug.kind === "scale") {
+      check(round2(sug.min.lsi) === DOSE_LSI_START, `low end should land LSI at ${DOSE_LSI_START}, got ${sug.min.lsi}`);
+      check(round2(sug.max.lsi) === DOSE_LSI_FLOOR && sug.max.lsi > -0.30 && classify(round2(sug.max.lsi)) === STATUS.ACCEPTABLE,
+        `high end should land LSI at ${DOSE_LSI_FLOOR} (above −0.30), got ${sug.max.lsi}`);
+      // The rounded doses themselves must stay on target.
+      const atOz = (oz) => afterDose(dc, 8.1, 100, oz).lsi;
+      const mid = afterDose(dc, 8.1, 100, 80);
+      check(Math.abs(mid.flOz - 80) < 0.01, `afterDose should hit the requested dose, got ${mid.flOz}`);
+      check(round2(atOz(sug.minOz)) <= DOSE_LSI_START, "rounded low-end dose should reach LSI 0.00");
+      check(atOz(sug.maxOz) > -0.30, "rounded high-end dose should keep LSI above −0.30");
+      check(sug.max.targetPh < sug.min.targetPh && sug.max.taAfter < sug.min.taAfter && sug.min.taAfter < 100,
+        "more acid should mean lower pH and lower TA");
+      const half = acidSuggestion({ ...dc, vol: 19000 }, 8.1, 100, lsiAt(8.1, 100));
+      check(Math.abs(half.max.flOz * 2 - sug.max.flOz) < 0.01 * sug.max.flOz, "half the volume should need half the acid");
+      const weak = acidSuggestion({ ...dc, acidPct: 14.5 }, 8.1, 100, lsiAt(8.1, 100));
+      check(weak.maxOz > sug.maxOz * 1.8, "weaker acid should need more volume");
+    }
+    const idl = acidSuggestion(dc, 7.8, 80, lsiAt(7.8, 80));
+    check(idl.kind === "ideal" && idl.minOz < idl.maxOz, "ideal cell: optional range, not needed");
+    const near = acidSuggestion(dc, 7.9, 90, lsiAt(7.9, 90)); // LSI 0.26
+    check(near.kind === "near" && near.minOz > 0, `cell at 0.26 should be "near", got ${near.kind}`);
+    // Grid shows a dose exactly on cells whose shown LSI is above DOSE_SHOW_ABOVE.
+    if (doseContext().base) {
+      PH_LEVELS.forEach((ph, r) => TA_LEVELS.forEach((ta, c) => {
+        const el = cellEls[r][c];
+        const shown = Number(el.querySelector(".val").textContent.replace("−", "-"));
+        const hasDose = !el.querySelector(".note").hidden;
+        check(hasDose === (shown > DOSE_SHOW_ABOVE), `pH ${ph}/TA ${ta} (LSI ${shown}): dose shown = ${hasDose}`);
+      }));
+    }
+    check(acidSuggestion(dc, 7.4, 70, lsiAt(7.4, 70)).kind === "low", "corrosive cell: no acid");
+
+    // Slider in the Selected cell panel (if the selected cell has a range).
+    const sl = $("dose-slider");
+    if (sl && doseCtx) {
+      const keep = sl.value;
+      sl.value = sl.max;
+      sl.dispatchEvent(new Event("input"));
+      const shown = $("dose-future").textContent;
+      const after = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, Number(sl.max));
+      check($("dose-oz").textContent === `${sl.max} fl oz` && shown.includes(after.targetPh.toFixed(2)) && shown.includes(`${Math.round(after.taAfter)} ppm`),
+        "slider readout should show pH and TA after the chosen dose");
+      check(round2(after.lsi) >= -0.29, "slider at max should keep LSI above −0.30");
+      sl.value = keep;
+      sl.dispatchEvent(new Event("input"));
+      doseChoice.clear();
+    }
+  } else {
+    check(false, "orenda_formula_literal.js has no orendaCalculateDosages()");
+  }
 
   if (lsiAvailable()) {
     // Orenda formula vs. real-app calibration readings (from the formula file's notes).
@@ -1248,6 +1455,10 @@ async function runSelfTests() {
   const d5 = await decodeShare("j" + encodeURIComponent(v5));
   check(d5 && d5.ph === 7.9 && d5.ta === 150 && d5.active === 1 && d5.pools[1].range.phMin === 7.9 && d5.pools[1].range.taMin === 150,
     "version 5 links should still load (typed-lookup fields dropped)");
+  const v6 = JSON.stringify([6, 8, 90, 0, ["Old6", "15000", "400", "60", "0", "3000", "86", 7.6, 80]]);
+  const d6 = await decodeShare("j" + encodeURIComponent(v6));
+  check(d6 && d6.pools[0].values.acid === "31.45" && d6.pools[0].values.vol === "15000" && d6.pools[0].range.phMin === 7.6 && d6.pools[0].range.taMin === 80,
+    "version 6 links should still load (default acid strength)");
   check((await decodeShare("j" + encodeURIComponent("[9,7.4,70]"))) === null, "unknown share version should be rejected");
   check(same2(sanitizePools([{ name: 5, values: { vol: "<b>", ch: "300" } }])[0].values,
     { ...newPool("").values, ch: "300" }), "sanitizePools should drop bad values");

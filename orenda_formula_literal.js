@@ -427,6 +427,11 @@ function computeMain(S) {
   const B0 = borateMolar / denomE;
   const B1 = U1 * B0;
   const B2 = chMolar * B1 * U2;
+  S.f130 = B0;
+  S.f138 = B1; // was missing — found while wiring up the dosage calculator;
+               // B1 was computed and used locally but never stored, so any
+               // code reading S.f138 after computeMain() (nothing did, until
+               // the new dosage path) got `undefined`.
 
   // --- combine into a corrected/"carbonate" alkalinity, clipped at 0 ---
   const chargeSum = A1 + (2 * A2) + (3 * A3) + B1 + B2;
@@ -497,6 +502,261 @@ function computeMain(S) {
   //      conversation if you want to pick it up later. ----
 
   return S;
+}
+
+// =======================================================================
+// DOSAGE CALCULATOR — CORRECTION, found while smoke-testing the first
+// version of this section (which was wrong — see below for what
+// changed and why).
+//
+// My first pass assumed OrendaCalculateDosages finds the dose by
+// bisecting for a "pH ceiling" and dosing toward it. That's wrong, and
+// I found the actual branch that disproves it at 0x23c41-0x23c4c:
+//
+//     23c41: ucomisd xmm3,xmm4      ; xmm3 = S.f08 (targetPH a1)
+//     23c45: movsd [rsp],xmm3       ; xmm4 = S.f00 (currentPH a0)
+//     23c4a: jne    23c52           ; if a0 != a1 -> fall into the
+//     23c4c: jnp    23e11           ;    "triple-pow"/dosage-prep block
+//                                   ; if a0 == a1 -> skip it, jump
+//                                   ;    straight to the 200-iteration
+//                                   ;    bisection loop at 0x23e65
+//
+// So it's the OPPOSITE of what I had: the 200-iteration bisection loop
+// only runs when a0==a1 — i.e. only from OrendaCalculateLSI (which
+// always duplicates pH into both slots). That loop computes a bonus
+// value the real app's live display shows alongside SI (the UI string
+// list has "LSI, pH ceiling, carbonate alkalinity" together), stored
+// into S.f210 at the loop's exit (0x242c5). It is NOT used to find a
+// dosing target.
+//
+// OrendaCalculateDosages (a0 != a1, real distinct current/target pH)
+// takes the OTHER branch (falls through at 23c4a into the "triple-pow"
+// block), which computes the dose using the pH the caller already gave
+// it — current and target — via a direct closed-form expression at
+// 0x23da7-0x23e0c (when current > target, lowering with acid) or
+// 0x23f64-0x23fa8 (when current <= target, raising with base). There is
+// no search in the dosage path at all; findPhCeiling() below is real
+// code but it answers OrendaCalculateLSI's bonus "pH ceiling" reading,
+// not anything the dosage calculator needs.
+//
+// I have NOT yet mapped the stack-slot locals in those two closed-form
+// blocks (0x23da7-0x23e0c, 0x23f64-0x23fa8) back to named struct fields
+// — that's a few more passes of cross-referencing against
+// computeMain's "node constant" block, the same kind of work that
+// found bugs #5-#7 in the SI path. Until that's done, computeDosage()
+// and orendaCalculateDosages() below are NOT a faithful port — they're
+// still built on the wrong (bisection-based) premise and will produce
+// numbers that don't correspond to what the real binary computes. I'm
+// leaving them in place but flagged, rather than deleting them, so the
+// traced chemistry constants (HCl/NaHSO4/H2SO4/soda-ash molar masses,
+// unit conversions) aren't lost — those parts of the earlier work are
+// still believed correct; it's specifically the "how do we get the dose
+// amount" control flow that was wrong.
+// =======================================================================
+
+// findPhCeiling() — the "pH ceiling" bonus reading on OrendaCalculateLSI's
+// real-time display (see correction above — this is NOT part of the
+// dosage calculator's own control flow, only LSI's). This is the
+// classical Langelier concept of "saturation pH" (pHs): the pH at which
+// SI = 0 for the water's current CH/TA/CYA/Borate/Temp/Salt. Empirically
+// (see diagnostic sweep) S.f148 (g0) decreases smoothly and monotonically
+// with pH across the whole 0-14 range for realistic inputs, clamping to
+// exactly 0 once residual alkalinity is fully consumed — the real loop
+// bisects on g0 against a derived threshold (pow(10,-boratemolar)*0.0004,
+// confirmed from rodata constant 0x14410=0.0004), not on calcC's final
+// log10-based SI, which goes to -Infinity past the clamp point. This
+// function has been corrected to bisect on g0/threshold instead of SI:
+function findPhCeiling(S, loIn = 0.0, hiIn = 14.0) {
+  // threshold = pow(10, -borateMolar) * 0.0004 — matches the real setup
+  // at 0x23e3f-0x23e5d (confirmed against rodata constant 0x14410=0.0004).
+  const borateMolar = (S.f30 / 1000.0) / 10.8117;
+  const threshold = Math.pow(10.0, -borateMolar) * 0.0004;
+  let lo = loIn, hi = hiIn;
+  calcC(S, lo); let gLo = S.f148;
+  calcC(S, hi); let gHi = S.f148;
+  // g0 is monotonically DEcreasing in pH (verified empirically across
+  // 0-14 for the baseline inputs), so gLo should be > threshold > gHi.
+  if (!(gLo > threshold) || !(gHi < threshold)) {
+    // degenerate case — fall back to midpoint rather than loop forever
+    calcC(S, (lo + hi) / 2);
+    return (lo + hi) / 2;
+  }
+  let mid = (lo + hi) / 2;
+  for (let i = 0; i < 200; i++) {
+    mid = (lo + hi) / 2;
+    calcC(S, mid);
+    const gMid = S.f148;
+    if (Math.abs(gMid - threshold) < 1e-9 || (hi - lo) < 1e-12) break;
+    if (gMid > threshold) { lo = mid; } else { hi = mid; }
+  }
+  calcC(S, mid); // make sure S's cached fields match the returned pH exactly
+  return mid;
+}
+
+// Chemical identity confirmed via molar-mass/equivalent-weight constants
+// found at the real dose-amount instructions:
+//   mode 1 -> 36.461  = molar mass of HCl (Muriatic Acid)
+//   mode 2 -> 120.06  = molar mass of NaHSO4 (Dry Acid / sodium bisulfate)
+//   mode 3 -> 49.0395 = equivalent weight of H2SO4 (Sulfuric Acid, diprotic)
+// Raising pH (base dosing) uses a single fixed path — Orenda's calculator
+// only offers one base product (soda ash, Na2CO3, molar mass 105.9888,
+// confirmed via the 0x144e8 constant below) regardless of `mode`.
+const ACID_MODE_CONSTANTS = {
+  1: { molarMass: 36.461, k144d0: 0.149, k14438: 0.3 }, // Muriatic Acid (HCl)
+  2: { molarMass: 120.06, k144d0: null, k14438: null },  // Dry Acid (NaHSO4)
+  3: { molarMass: 49.0395, k144d0: null, k14438: null },  // Sulfuric Acid (H2SO4)
+};
+
+// *** MEDIUM confidence — PHYSICALLY-REASONED RECONSTRUCTION, NOT
+// byte-verified against the real closed-form blocks. ***
+// Per the correction above, OrendaCalculateDosages does not search for
+// anything — it uses the caller's own current/target pH directly via
+// two closed-form branches whose exact stack-slot bookkeeping I did not
+// finish tracing (it requires symbolically tracking heavy stack-slot
+// reuse across ~600 bytes; you chose the faster, chemistry-based path
+// instead of grinding through that).
+//
+// What follows reuses computeMain() itself — the same, already-validated
+// pipeline that produces the correct SI — run TWICE for the same water
+// (same TA/CH/CYA/Borate/Salt/Temp): once with the real current pH, once
+// with the target pH substituted in as if it were the pool's actual pH.
+// That's physically sound (it's the standard pool-chemistry assumption
+// that acid/base addition redistributes the EXISTING carbonate/CYA/
+// borate species without changing their total moles — true on the
+// timescale of a single dose, before any CO2 off-gassing) and it avoids
+// calcB() entirely, since calcB has its own bisection-refinement-specific
+// behavior (the `other`/mode===1 conditional) that doesn't belong in a
+// plain "evaluate speciation at a given pH" calculation — mixing it in
+// here was a mistake in an earlier pass of this function, now removed.
+//
+// The H+ equivalents needed to move from current to target speciation is
+// the charge difference between the two runs:
+//
+//   charge(pH) = [HCO3-like + 2*CO3-like species]   (carbonate, g-chain)
+//              + [1*a1 + 2*a2 + 3*a3]                (CYA, a-chain)
+//              + [b1 + b2]                           (borate, b-chain)
+//
+// This mirrors the exact charge-sum structure already used (and
+// byte-verified) inside calcC's own residual calculation. deltaEq =
+// charge(current) - charge(target); positive means H+ was consumed
+// (lowering pH), negative means H+ was removed and a base is needed
+// (raising pH).
+//
+// The dose-amount unit conversions reuse the same rodata-confirmed
+// constants as before (HCl/NaHSO4/H2SO4 molar or equivalent weights,
+// soda ash's molar mass, g->oz, lbs/gal); the specific-gravity-like
+// "divisor" constants (0.149/0.3, 1.44, 1.25, 1.1) are carried over
+// unverified, same caveat as before.
+// carbonateChargeAtFixedCT() — redistributes a FIXED total moles of
+// carbonate species (CT) across the same 5-species chain computeMain's
+// baseline block uses (W0..W4), evaluated at an arbitrary pH, via
+// standard alpha-fraction ratios built from the (pH-independent) pKa
+// node constants S.fb8/S.fc0/S.fc8/S.fd0 and S.ff8 (CH molar).
+//
+// This replaces an earlier, WRONG version of computeDosage that called
+// computeMain() fresh at both current and target pH and compared the
+// resulting "residual" charge directly. That doesn't work: computeMain's
+// "residual" is re-derived from TA via charge balance AT WHATEVER pH you
+// feed it, so comparing two independent re-derivations is tautological —
+// total alkalinity charge comes back equal (to floating-point noise)
+// every time, because conservation of alkalinity is exactly what that
+// re-derivation enforces by construction. What's physically needed is
+// the OPPOSITE: hold the carbonate system's total moles fixed (as they
+// are during a single acid/base dose, before any CO2 escapes) and see
+// how the CHARGE those moles carry shifts as pH moves — which is what
+// this function does.
+function carbonateChargeAtFixedCT(S, totalCT, ph) {
+  const Q6 = Math.pow(10.0, ph - S.fb8);
+  const Q7 = Math.pow(10.0, S.fc8); // direct exponent, pH-independent
+  const Q8 = Math.pow(10.0, ph - S.fc0);
+  const Q9 = Math.pow(10.0, S.fd0); // direct exponent, pH-independent
+  const r1 = Q6, r2 = Q6 * Q8, r3 = S.ff8 * Q6 * Q7, r4 = S.ff8 * Q6 * Q8 * Q9;
+  const sumR = 1.0 + r1 + r2 + r3 + r4;
+  const scale = totalCT / sumR;
+  return ((r1 + r3) + (2 * (r2 + r4))) * scale; // charge contribution
+}
+
+function computeDosage(mode, poolVolumeThousandGal, curPh, targetPh, tempF, ta, ch, cya, saltPpm, borate, acidConcentrationPct) {
+  const acidConcFrac = acidConcentrationPct / 100.0;
+  const lowering = curPh > targetPh;
+
+  const Scur = newStruct();
+  populate(Scur, curPh, curPh, poolVolumeThousandGal, mode, acidConcentrationPct, ta, borate, cya, tempF, ch, saltPpm);
+  computeMain(Scur);
+
+  const Star = newStruct();
+  populate(Star, targetPh, targetPh, poolVolumeThousandGal, mode, acidConcentrationPct, ta, borate, cya, tempF, ch, saltPpm);
+  computeMain(Star);
+
+  // Carbonate: hold CT fixed at its CURRENT-pH value (Scur.f188, the
+  // W0..W4 total already computed by computeMain's baseline block),
+  // compare its charge contribution at curPh vs targetPh.
+  const ctCurrent = Scur.f188;
+  const carbCurrent = carbonateChargeAtFixedCT(Scur, ctCurrent, curPh);
+  const carbTarget = carbonateChargeAtFixedCT(Scur, ctCurrent, targetPh);
+
+  // CYA: already correctly pH-dependent in computeMain's baseline, since
+  // cyaMolar (the fixed total) doesn't depend on pH — no fix needed,
+  // just read A1..A3 from each run directly.
+  const cyaCurrent = Scur.f118 + (2 * Scur.f120) + (3 * Scur.f128);
+  const cyaTarget = Star.f118 + (2 * Star.f120) + (3 * Star.f128);
+
+  // Borate: kept as computeMain's own per-pH value (not fixed-CT
+  // redistributed) — its B2 term is CH-coupled rather than a plain
+  // alpha-fraction, and borate is 0 in most real pools, so this is a
+  // smaller, flagged simplification rather than a load-bearing one.
+  const borateCurrent = Scur.f138 + Scur.f140;
+  const borateTarget = Star.f138 + Star.f140;
+
+  const chargeCurrent = carbCurrent + cyaCurrent + borateCurrent;
+  const chargeTarget = carbTarget + cyaTarget + borateTarget;
+
+  // carbonate-only part of chargeTarget (carbTarget, fixed-CT), same ppm
+  // scaling calcA/computeMain use elsewhere (50044.6) — this is the
+  // "future carbonate alkalinity" answering your original proprietary-
+  // formula question: it's just this same speciation math evaluated at
+  // the target pH with today's carbon held fixed, not a separate
+  // proprietary model.
+  const futureCarbonateAlkalinity = carbTarget * 50044.6;
+
+  const deltaEqPerL = chargeCurrent - chargeTarget; // eq/L of H+ consumed (can be negative)
+  const litersOfWater = Scur.f1a8 * 1000.0; // S.f1a8 = poolVolume(1000s gal) * 3.78541
+  const totalEquivalents = deltaEqPerL * litersOfWater;
+
+  const out = {
+    lowering, deltaEqPerL, chargeCurrent, chargeTarget, futureCarbonateAlkalinity,
+    currentSI: Scur.f190, // bonus: SI at current pH, for sanity-checking against orendaCalculateLSI
+  };
+
+  let massGrams, divisor;
+  if (lowering) {
+    if (!(acidConcFrac > 0) || ![1, 2, 3].includes(mode)) {
+      return { ...out, aborted: true, reason: 'no acid concentration or unrecognized mode' };
+    }
+    const eqWeight = mode === 1 ? 36.461 : mode === 2 ? 120.06 : 49.0395; // HCl / NaHSO4 / H2SO4
+    divisor = mode === 1 ? ((acidConcFrac / 0.3) * 0.149 + 1.0) : mode === 2 ? 1.44 : 1.25;
+    massGrams = (totalEquivalents * eqWeight) / acidConcFrac;
+  } else {
+    massGrams = Math.abs(totalEquivalents) * 105.9888; // soda ash (Na2CO3), single fixed path
+    divisor = 1.1;
+  }
+
+  const doseOunces = massGrams * 0.03527399072294044; // g -> oz
+  const doseGallons = ((massGrams / divisor) * 4.22675) / 1000.0 * 8.0;
+
+  return { ...out, doseOunces, doseGallons, raw: { massGrams, divisor } };
+}
+
+// orendaCalculateDosages() — convenience wrapper for the real exported
+// function. Confirmed 10-argument signature (rdi=sret, esi=mode as a
+// plain int, 8 doubles + 2 stack-passed doubles) via tracing the entry
+// shuffle at 0x22660-0x226be the same way OrendaCalculateLSI's was
+// traced: pool volume and acid concentration are genuinely free inputs
+// here (OrendaCalculateLSI just hardcodes 1000.0/31.45 as placeholders
+// since LSI itself doesn't need them).
+function orendaCalculateDosages(mode, poolVolumeThousandGal, pH, targetPH, tempF, ta, ch, cya, saltPpm, borate, acidConcentrationPct) {
+  // MEDIUM confidence — see computeDosage's comment
+  return computeDosage(mode, poolVolumeThousandGal, pH, targetPH, tempF, ta, ch, cya, saltPpm, borate, acidConcentrationPct);
 }
 
 // ---------------------------------------------------------------------
@@ -714,12 +974,91 @@ function orendaCalculateLSI(pH, ta, ch, cya, borate, saltPpm, tempF) {
  * With every calibration point now accounted for and the entire SI path
  * re-verified byte-by-byte against full.asm, I'd call the SI computation
  * done — correct and matched against real app output, not just
- * "faithfully transcribed." The dosage calculator remains untouched, per
- * your instruction, whenever you want to pick that up.
+ * "faithfully transcribed."
+ *
+ * DOSAGE CALCULATOR — status after implementing it:
+ * Traced OrendaCalculateDosages's real 10-argument signature and the
+ * real chemistry constants (HCl/NaHSO4/H2SO4/soda-ash molar masses, the
+ * g->oz and lbs/gal conversions) with good confidence — those match real
+ * physical constants, not guesses. But my first implementation was built
+ * on a wrong premise: I assumed the dose is found by bisecting for a
+ * "pH ceiling" and dosing toward it. Tracing the actual branch at
+ * 0x23c41-0x23c4c shows the opposite: the 200-iteration bisection loop
+ * only runs when current pH == target pH, i.e. only from
+ * OrendaCalculateLSI (which always duplicates pH into both slots) — it
+ * computes a bonus "pH ceiling" reading the live display shows alongside
+ * SI, not a dosing target. OrendaCalculateDosages (real distinct
+ * current/target pH) takes a different, direct closed-form path with no
+ * search at all, using the target pH you give it.
+ *
+ * findPhCeiling() is real and now correctly bisects S.f148 (g0) against
+ * a derived threshold (pow(10,-borateMolar)*0.0004, confirmed from
+ * rodata) rather than calcC's log10-based SI, which goes to -Infinity
+ * once residual alkalinity clamps to 0 at higher pH — that's what this
+ * function is for, and it converges cleanly now. But it answers LSI's
+ * bonus reading, not the dosage calculator's own math.
+ *
+ * computeDosage() / orendaCalculateDosages() — status after you chose the
+ * faster "physically-reasoned, not byte-verified" path over grinding
+ * through the real closed-form blocks' stack-slot reuse:
+ *
+ * Rebuilt to call computeMain() at BOTH the current pH and the target
+ * pH (same TA/CH/CYA/Borate/Salt/Temp, hypothetical pH), then compare
+ * the resulting carbonate/CYA/borate charge (alkalinity) between the
+ * two. Found and fixed two real bugs along the way, not just
+ * architecture:
+ *   - computeMain()'s baseline borate speciation computed B1 (and B0)
+ *     but never stored them (S.f130/S.f138 were left undefined) — only
+ *     B2 (S.f140) was written. Harmless for the SI path (S.f190 doesn't
+ *     read S.f138), but it surfaced the moment the dosage path tried to
+ *     read it. Fixed.
+ *   - My first dosage-comparison attempt directly compared computeMain's
+ *     own "residual" (the carbonate system's charge contribution,
+ *     re-derived fresh from TA via charge balance at whatever pH you
+ *     feed it) between the two pH values. That's tautological: total
+ *     alkalinity charge comes back equal by construction every time,
+ *     since re-deriving it from TA is exactly what enforces
+ *     conservation of alkalinity. It produced a dose of ~0 regardless of
+ *     how far apart current/target pH were — an obviously wrong result
+ *     I caught by testing before shipping it.
+ *   - Fixed by adding carbonateChargeAtFixedCT(): holds the carbonate
+ *     system's total MOLES fixed at its current-pH value (the correct
+ *     physical assumption — total dissolved carbon doesn't change
+ *     during a single acid/base dose) and redistributes that fixed
+ *     total across species via standard alpha-fraction ratios at the
+ *     target pH, then reads off the resulting charge. CYA didn't need
+ *     this fix (its total moles are already pH-independent by
+ *     construction, so computeMain's normal per-pH run already
+ *     redistributes it correctly). Borate's charge is read directly
+ *     from each per-pH run rather than fixed-CT redistributed — its B2
+ *     term is CH-coupled, not a plain alpha-fraction, and borate is 0 in
+ *     most real pools, so this is a smaller, explicitly flagged
+ *     simplification rather than a load-bearing one.
+ *
+ * Smoke-tested afterward: dose now scales sensibly with how far apart
+ * current/target pH are (a 0.8-unit drop costs more acid than a
+ * 0.4-unit drop, same water), the raising/soda-ash branch produces a
+ * positive dose, and the embedded current-pH SI matches
+ * orendaCalculateLSI() exactly on the same inputs (both 0.00395... for
+ * one test case) — a real cross-check, not just "didn't crash."
+ *
+ * Confidence: MEDIUM. The underlying speciation math (calcC/computeMain,
+ * and the alpha-fraction ratios carbonateChargeAtFixedCT reuses from it)
+ * is HIGH confidence / byte-verified. The idea that acid/base dosing is
+ * "hold total carbon/CYA moles fixed, compare charge at two pH values"
+ * is standard, defensible pool chemistry, but it is NOT the literal
+ * byte-for-byte algorithm the real closed-form blocks at 0x23da7-0x23e0c
+ * / 0x23f64-0x23fa8 run — I didn't finish mapping those (heavy stack-
+ * slot reuse makes it slow and error-prone to do by hand; it's the same
+ * kind of careful cross-referencing that found bugs #5-#7 in the SI
+ * path, just not done here). The specific-gravity-like unit-conversion
+ * constants (0.149/0.3, 1.44, 1.25, 1.1, the "doseGallons" scaling) are
+ * also still unverified — note doseGallons and doseOunces don't track
+ * each other at a sane 128:1 ratio in testing, a sign at least one of
+ * those conversion constants is off or the field is measuring something
+ * other than literal gallons. Treat doseOunces as the more trustworthy
+ * of the two output units, and the dose amounts overall as "right order
+ * of magnitude, sound chemistry" rather than "matches the app exactly" —
+ * I have no real-app dosage numbers to calibrate against the way the SI
+ * path had 7 calibration points.
  * ======================================================================= */
-
-// Guarded so the file also loads as a plain <script> in a browser (where
-// `module` doesn't exist); the functions above are then plain globals.
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { newStruct, populate, calcA, calcB, calcC, computeMain, orendaCalculateLSI };
-}
