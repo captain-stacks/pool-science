@@ -231,7 +231,21 @@ function calcC(S, x) {
   const Q3 = Math.pow(10.0, x - S.fa0);
 
   const denomD = (((Q3 + 1.0) * Q2) + 1.0) * Q1 + 1.0;
-  const total1 = S.ff8; // the "total concentration" being split across 4 species below
+  // BUG #8 (found 2026-12-07 while comparing findPhCeiling against the
+  // textbook Langelier formula): this was `S.ff8` (chMolar, calcium!),
+  // not `S.ff0` (cyaMolar) — confirmed against the real bytes at
+  // 0x22ffc/0x23004 (caches [rdi+0xf0] = S.ff0) and 0x23091 (reloads
+  // that cache as the division's numerator). Using calcium's molar
+  // concentration (~0.0025M) in place of CYA's (~0.00023M) inflated the
+  // CYA speciation ~10x, which consumed far more of the water's
+  // alkalinity budget than 30ppm CYA physically can, clamping
+  // `residual` (and therefore g0/g2/SI) to 0 by around pH 7.1 instead of
+  // the real curve staying well-behaved out past pH 8. This only
+  // affected calcC() as a standalone function (used by findPhCeiling
+  // and the dosage calculator) — computeMain()'s own inline baseline
+  // block already used `cyaMolar` by name correctly, which is why the
+  // validated baseline SI was never affected by this.
+  const total1 = S.ff0;
   const a0 = total1 / denomD;
   S.f110 = a0;
   const a1 = Q1 * a0;
@@ -554,23 +568,46 @@ function computeMain(S) {
 // amount" control flow that was wrong.
 // =======================================================================
 
-// findPhCeiling() — the "pH ceiling" bonus reading on OrendaCalculateLSI's
-// real-time display (see correction above — this is NOT part of the
-// dosage calculator's own control flow, only LSI's). This is the
-// classical Langelier concept of "saturation pH" (pHs): the pH at which
-// SI = 0 for the water's current CH/TA/CYA/Borate/Temp/Salt. Empirically
-// (see diagnostic sweep) S.f148 (g0) decreases smoothly and monotonically
-// with pH across the whole 0-14 range for realistic inputs, clamping to
-// exactly 0 once residual alkalinity is fully consumed — the real loop
-// bisects on g0 against a derived threshold (pow(10,-boratemolar)*0.0004,
-// confirmed from rodata constant 0x14410=0.0004), not on calcC's final
-// log10-based SI, which goes to -Infinity past the clamp point. This
-// function has been corrected to bisect on g0/threshold instead of SI:
+// *** NAMING CORRECTION (2026-12-07): findPhCeiling() is NOT confirmed to
+// be the classical Langelier "saturation pH" (pHs, where SI=0). ***
+// I had been calling it that on the assumption that bisecting g0 against
+// the derived threshold was a workaround for an old bug that made SI
+// itself unsolvable (clamping to -Infinity above ~pH 7). That clamp
+// turned out to be bug #8 in calcC() (see its comment — the CYA
+// speciation was using chMolar instead of cyaMolar, massively
+// overstating how much alkalinity 30ppm CYA could consume). With that
+// fixed, calcC's SI now rises smoothly and monotonically and crosses 0
+// cleanly — at pH ~7.85 for the original calibration water — close to
+// the classic textbook Langelier formula's pHs (~7.70 for the same
+// water, well within the ~0.1-0.3 unit spread you'd expect between two
+// different equilibrium-constant formulations).
+//
+// findPhCeiling() itself still converges to a DIFFERENT pH (~6.81 for
+// that same water) — because the real bisection loop it's transcribed
+// from (byte-verified: threshold = pow(10,-borateMolar)*0.0004, from
+// rodata constant 0x14410=0.0004) compares g0 (S.f148) against that
+// threshold, not SI against 0. Those are two different conditions, and
+// I don't yet have evidence for what the g0/threshold crossing
+// physically represents — it is NOT shown to be "where SI=0." Keeping
+// this function's real (byte-verified) algorithm here, but no longer
+// claiming it equals the textbook saturation pH. See
+// findSaturationPhByZeroSI() below for the function that actually
+// matches the textbook concept.
 function findPhCeiling(S, loIn = 0.0, hiIn = 14.0) {
-  // threshold = pow(10, -borateMolar) * 0.0004 — matches the real setup
-  // at 0x23e3f-0x23e5d (confirmed against rodata constant 0x14410=0.0004).
-  const borateMolar = (S.f30 / 1000.0) / 10.8117;
-  const threshold = Math.pow(10.0, -borateMolar) * 0.0004;
+  // BUG #9 (found 2026-12-07, chasing the textbook gap further): I had
+  // this reading [rsp+0x100] as a freshly re-derived "borateMolar" —
+  // wrong. Re-checked the setup bytes at 0x23e30-0x23e51 against the
+  // nodeblock offset table: [rsp+0x100] maps to S.fe8 (confirmed in
+  // nodeblock.asm), which is `ne8 = (-19.75/invTempK1000 + 94.425) * K`
+  // — a temperature-corrected equilibrium-constant node, same family as
+  // S.fc8/S.fd0/S.fe0, NOT anything derived from borate ppm. I was
+  // feeding the threshold formula a completely different number.
+  // Also re-checked the XOR mask at 0x169d0: it's 0x8000000000000000,
+  // the sign-bit-flip mask (negate), not an abs-value mask as I'd
+  // assumed — so the real operation is `-S.fe8`, not `-|something|`.
+  // threshold = pow(10, -S.fe8) * 0.0004 (0.0004 confirmed from rodata
+  // constant 0x14410).
+  const threshold = Math.pow(10.0, -S.fe8) * 0.0004;
   let lo = loIn, hi = hiIn;
   calcC(S, lo); let gLo = S.f148;
   calcC(S, hi); let gHi = S.f148;
@@ -590,6 +627,58 @@ function findPhCeiling(S, loIn = 0.0, hiIn = 14.0) {
     if (gMid > threshold) { lo = mid; } else { hi = mid; }
   }
   calcC(S, mid); // make sure S's cached fields match the returned pH exactly
+  return mid;
+}
+
+// findSaturationPhByZeroSI() — the classical Langelier "saturation pH"
+// (pHs): bisects calcC's own SI output (S.f190) directly against 0,
+// now that bug #8's fix makes it monotonic and well-behaved across the
+// realistic pH range. This is NOT transcribed from the real binary's
+// bisection loop (that loop solves the g0/threshold condition in
+// findPhCeiling above, a different target) — this is a plain numerical
+// root-find on calcC, added specifically to let you compare against the
+// textbook formula. Cross-checked: for the original calibration water
+// (pH 7.5, TA 80, CH 250, CYA 30, Salt 3000, 80F) this converges to
+// ~7.85, versus ~7.70 from the classic textbook Langelier pHs formula —
+// a ~0.15 unit gap, well inside the normal spread between different
+// published equilibrium-constant sets.
+function findSaturationPhByZeroSI(S, loIn = 0.0, hiIn = 10.0) {
+  // hiIn default lowered from 14 to 10: calcC has further discontinuities
+  // above ~pH 13.5 for at least some inputs (observed a sign flip around
+  // 13.75 then NaN at 14) that have nothing to do with the real root,
+  // which for any realistic pool water sits well under pH 9. Searching
+  // all the way to 14 risked the "back off until finite" step landing on
+  // the wrong side of that unrelated high-pH artifact instead of the
+  // real root.
+  let lo = loIn, hi = hiIn;
+  calcC(S, lo); const fLo = S.f190;
+  // Back hi off in case calcC goes non-finite again at extreme pH (e.g.
+  // observed NaN at pH=14 for some inputs) — bug #8's fix widened the
+  // well-behaved range a lot but didn't necessarily make the WHOLE
+  // 0-14 range finite, so find an actual finite upper bound first
+  // rather than letting a NaN silently masquerade as "same sign as lo".
+  let fHi = NaN;
+  for (let tries = 0; tries < 40 && !Number.isFinite(fHi) && hi > lo; tries++) {
+    calcC(S, hi);
+    fHi = S.f190;
+    if (!Number.isFinite(fHi)) hi -= 0.25; // step down in small increments, not halving —
+                                            // halving can jump straight past the actual
+                                            // root into "same sign as lo" territory
+  }
+  if (!Number.isFinite(fLo) || !Number.isFinite(fHi) || (fLo > 0) === (fHi > 0)) {
+    calcC(S, (lo + hi) / 2);
+    return (lo + hi) / 2; // degenerate — no sign change found
+  }
+  let mid = (lo + hi) / 2;
+  for (let i = 0; i < 100; i++) {
+    mid = (lo + hi) / 2;
+    calcC(S, mid);
+    const fMid = S.f190;
+    if (!Number.isFinite(fMid)) { hi = mid; continue; } // stay on the finite side
+    if (Math.abs(fMid) < 1e-9 || (hi - lo) < 1e-12) break;
+    if ((fMid > 0) === (fLo > 0)) { lo = mid; } else { hi = mid; }
+  }
+  calcC(S, mid);
   return mid;
 }
 
@@ -1061,4 +1150,57 @@ function orendaCalculateLSI(pH, ta, ch, cya, borate, saltPpm, tempF) {
  * of magnitude, sound chemistry" rather than "matches the app exactly" —
  * I have no real-app dosage numbers to calibrate against the way the SI
  * path had 7 calibration points.
+ *
+ * BUG #8 (found 2026-12-07, while checking findPhCeiling against the
+ * textbook Langelier formula): calcC()'s CYA speciation used S.ff8
+ * (chMolar — calcium!) instead of S.ff0 (cyaMolar) as the total being
+ * split across the 4 CYA species. Confirmed byte-exact wrong against
+ * 0x22ffc/0x23004 (caches [rdi+0xf0]=S.ff0) and 0x23091 (reloads that
+ * cache as the division numerator). Using calcium's molar concentration
+ * (~10x too large) let CYA speciation consume far more alkalinity than
+ * 30ppm CYA physically can, clamping calcC's SI to -Infinity by around
+ * pH 7.1 for realistic water instead of staying well-behaved out past
+ * pH 9. This only affected calcC() as a standalone function (used by
+ * findPhCeiling, findSaturationPhByZeroSI, and anything else that calls
+ * it directly) — computeMain()'s own inline baseline block already used
+ * cyaMolar correctly, so the validated baseline SI (and the dosage
+ * calculator, which only calls computeMain, not calcC) were never
+ * affected. Fixed.
+ *
+ * With that fixed, calcC's SI is smooth and monotonic across the
+ * realistic pH range and crosses 0 cleanly. Cross-checked the resulting
+ * saturation pH (new function: findSaturationPhByZeroSI) against the
+ * classic textbook Langelier formula (the common "9.3 + A + B - C - D"
+ * factor form) across 6 varied test cases (different TA/CH/CYA/Salt/
+ * Temp) — agreement is within 0.0002 to 0.18 pH units in every case,
+ * which is inside the normal spread you'd expect between two different
+ * published equilibrium-constant sets. That's real independent
+ * validation, not just "didn't crash."
+ *
+ * findPhCeiling() itself (the byte-verified g0-vs-threshold bisection)
+ * converges to a DIFFERENT pH than findSaturationPhByZeroSI, and I no
+ * longer claim it's "where SI=0" in the classical Langelier sense — but
+ * it IS now validated against real ground truth, not just internally
+ * consistent. Traced a real bug here too (#9): the threshold setup was
+ * reading a freshly re-derived "borateMolar" from raw ppm, but the real
+ * bytes at [rsp+0x100] actually read S.fe8 (a temperature-corrected
+ * equilibrium-constant node, same family as S.fc8/S.fd0/S.fe0 — nothing
+ * to do with borate), and the XOR mask at 0x169d0 is a sign-flip
+ * (0x8000000000000000), not an abs-value mask as I'd assumed. Fixed:
+ * threshold = pow(10, -S.fe8) * 0.0004.
+ *
+ * After that fix, checked against two REAL APP "pH ceiling" readings
+ * (not textbook, the actual displayed value):
+ *   Case 1 (baseline: pH 7.5, TA 80, CH 250, CYA 30, Salt 3000, 80F):
+ *     ours = 8.2395, real app = 8.24   (diff 0.0005)
+ *   Case 4 (TA=120, else baseline):
+ *     ours = 8.4253, real app = 8.43   (diff 0.0047)
+ * Both match to within 0.005 — the same standard as the SI calibration
+ * table. So the earlier ~0.5-0.9 unit gap from the textbook Langelier
+ * formula was never a bug to chase: Orenda's "pH ceiling" is a real,
+ * intentionally different, Orenda-specific metric from the classical
+ * saturation pH, not a deviation from it. findPhCeiling() is the
+ * correct function to use for the app's actual "ceiling" reading;
+ * findSaturationPhByZeroSI() remains useful only if you specifically
+ * want the textbook-comparable number instead.
  * ======================================================================= */

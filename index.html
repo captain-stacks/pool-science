@@ -26,12 +26,12 @@
     font-size: 15px;
     line-height: 1.45;
   }
-  .wrap { max-width: 1060px; margin: 0 auto; padding: 24px 16px 40px; }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 8px 16px 40px; }
 
   header { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
   .pool-bar {
     position: sticky; top: env(safe-area-inset-top, 0px); z-index: 10;
-    display: flex; align-items: flex-end; gap: 10px; padding-top: 8px;
+    display: flex; align-items: flex-end; gap: 10px; padding-top: 4px;
     background: var(--bg); border-bottom: 1px solid var(--border);
   }
   .pool-bar .tabs {
@@ -406,13 +406,24 @@ function round2(v) { return Math.round(v * 100) / 100; }
 // conditions under which the formula best reproduces the original source
 // chart's index values (all 21 within 0.006).
 const POOL_FIELDS = [
-  { key: "vol",    label: "Pool volume",         unit: "gal", value: 38000, step: 500, lsi: false },
-  { key: "ch",     label: "Calcium hardness",    unit: "ppm", value: 500,  step: 1 },
-  { key: "cya",    label: "Cyanuric acid",       unit: "ppm", value: 65,   step: 1 },
-  { key: "borate", label: "Borate",              unit: "ppm", value: 0,    step: 1 },
-  { key: "salt",   label: "TDS / salt",          unit: "ppm", value: 3000, step: 100 },
+// step: smallest arrow-key/spinner step; scale: grow the step with the value
+// (about 5% of it, rounded to 1/2/5 × 10^n — see stepFor()).
+  { key: "vol",    label: "Pool volume",         unit: "gal", value: 38000, step: 10,  scale: true, lsi: false },
+  { key: "ch",     label: "Calcium hardness",    unit: "ppm", value: 500,  step: 5,   scale: true },
+  { key: "cya",    label: "Cyanuric acid",       unit: "ppm", value: 65,   step: 1,   scale: true },
+  { key: "borate", label: "Borate",              unit: "ppm", value: 0,    step: 1,   scale: true },
+  { key: "salt",   label: "TDS / salt",          unit: "ppm", value: 3000, step: 100, scale: true },
   { key: "tempF",  label: "Water temperature",   unit: "°F",  value: 80,   step: 1 },
 ];
+/* Arrow-key / spinner step for a field at value v: about 5% of v, rounded
+ * down to a 1/2/5 × 10^n step, never below the field's own step. */
+function stepFor(f, v) {
+  if (!f.scale || !(v > 0)) return f.step;
+  const raw = v / 20, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  return Math.max(f.step, (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p);
+}
+const setStep = (input, f) => { input.step = stepFor(f, Number(input.value)); };
+
 const MAX_POOLS = 20;
 const MAX_NAME = 40;
 const PPM_PER_EQ_L = 50044.6; // same eq/L → ppm CaCO3 factor the formula uses
@@ -462,6 +473,25 @@ function poolVolume(p = activePool()) {
 }
 // Doses are for standard muriatic acid (the strength the formula file assumes).
 const ACID_STRENGTH_PCT = 31.45;
+
+/* =====================================================================
+ * 4a. pH CEILING — findPhCeiling() from the formula file.
+ * ===================================================================== */
+/* findPhCeiling() from the formula file, set up the way its LSI entry point
+ * sets up the struct. Matches two real app "pH ceiling" readings to within
+ * 0.005 (after the formula file's bug #9 fix); see the self-test. */
+function phCeilingPort({ ph, ta, ch, cya, borate, salt, tempF }) {
+  if (typeof findPhCeiling !== "function") return null;
+  try {
+    const S = newStruct();
+    populate(S, ph, ph, 1000.0, 1, 31.45, ta, borate, cya, tempF, ch, salt);
+    computeMain(S);
+    const v = findPhCeiling(S);
+    return Number.isFinite(v) ? v : null;
+  } catch { return null; }
+}
+
+const fmtCeiling = (v) => (Number.isFinite(v) ? v.toFixed(2) : "—");
 
 /* =====================================================================
  * 4b. ACID DOSING — orendaCalculateDosages() from orenda_formula_literal.js
@@ -818,24 +848,34 @@ function onCellClick(ph, ta) {
   update();
 }
 
+/* Arrow keys select the neighbouring cell (like clicking it). Moving past the
+ * edge of the window scrolls it by one level, like the ◀ ▶ ▲ ▼ buttons.
+ * Home/End: first/last column (with Ctrl: first/last row too). */
 function onGridKey(e) {
   const el = e.target.closest(".cell");
   if (!el) return;
-  let r = Number(el.dataset.row), c = Number(el.dataset.col);
-  const rows = PH_LEVELS.length, cols = TA_LEVELS.length;
+  const r0 = Number(el.dataset.row), c0 = Number(el.dataset.col);
+  let ph = PH_LEVELS[r0], ta = TA_LEVELS[c0];
+  const [phScroll, taScroll] = SCROLLERS;
+  const stepAxis = (sc, levels, v, dir) => {
+    const next = snapTo(sc.axis, v + dir * sc.axis.step);
+    if (next === v) return v;                               // end of the axis
+    if (!levels.includes(next)) scrollWindow(sc, dir);      // past the window edge
+    return next;
+  };
   switch (e.key) {
-    case "ArrowUp": r = Math.max(0, r - 1); break;
-    case "ArrowDown": r = Math.min(rows - 1, r + 1); break;
-    case "ArrowLeft": c = Math.max(0, c - 1); break;
-    case "ArrowRight": c = Math.min(cols - 1, c + 1); break;
-    case "Home": c = 0; if (e.ctrlKey) r = 0; break;
-    case "End": c = cols - 1; if (e.ctrlKey) r = rows - 1; break;
+    case "ArrowUp": ph = stepAxis(phScroll, PH_LEVELS, ph, -1); break;
+    case "ArrowDown": ph = stepAxis(phScroll, PH_LEVELS, ph, +1); break;
+    case "ArrowLeft": ta = stepAxis(taScroll, TA_LEVELS, ta, -1); break;
+    case "ArrowRight": ta = stepAxis(taScroll, TA_LEVELS, ta, +1); break;
+    case "Home": ta = TA_LEVELS[0]; if (e.ctrlKey) ph = PH_LEVELS[0]; break;
+    case "End": ta = TA_LEVELS[TA_LEVELS.length - 1]; if (e.ctrlKey) ph = PH_LEVELS[PH_LEVELS.length - 1]; break;
     default: return;
   }
   e.preventDefault();
-  const next = cellEls[r][c];
-  setRovingTab(next);
-  next.focus();
+  if (!PH_LEVELS.includes(ph) || !TA_LEVELS.includes(ta)) return; // scroll didn't happen
+  onCellClick(ph, ta);
+  cellEls[PH_LEVELS.indexOf(ph)][TA_LEVELS.indexOf(ta)].focus();
 }
 
 /* =====================================================================
@@ -873,6 +913,8 @@ function updateSelected() {
     <dl class="kv">
       <dt>Carbonate alkalinity</dt><dd>${res.carbonateAlkPpm.toFixed(1)} ppm</dd>
       <dt>CYA + borate alkalinity</dt><dd>${res.cyaBorateAlkPpm.toFixed(1)} ppm</dd>
+      <dt title="The pH the water's pH drifts up to over time">pH ceiling</dt>
+      <dd id="ph-ceiling">${fmtCeiling(phCeilingPort({ ...base, ph, ta }))}</dd>
     </dl>
     ${acidHtml}
     ${saltNote}`;
@@ -989,8 +1031,10 @@ function renderPoolFields() {
       { className: "field-label", textContent: f.unit ? `${f.label} (${f.unit})` : f.label });
     const input = Object.assign(document.createElement("input"),
       { type: "number", id: `pool-${f.key}`, step: f.step, min: 0, inputMode: "decimal" });
+    // The step follows the value, so arrows/spinners move in sensible jumps.
     input.addEventListener("input", () => {
       activePool().values[f.key] = input.value;
+      setStep(input, f);
       update();
     });
     label.append(span, input);
@@ -1045,7 +1089,7 @@ function onTabKey(e) {
 function renderPoolPanel() {
   const p = activePool();
   $("pool-name").value = p.name;
-  for (const f of POOL_FIELDS) $(`pool-${f.key}`).value = p.values[f.key];
+  for (const f of POOL_FIELDS) { const el = $(`pool-${f.key}`); el.value = p.values[f.key]; setStep(el, f); }
   renderTabs();
   $("delete-pool").hidden = pools.length < 2;
   disarmDelete();
@@ -1420,6 +1464,63 @@ async function runSelfTests() {
     state.ph = saved.ph; state.ta = saved.ta;
     selectPool(home);
     persistReady = true;
+  }
+
+  // Input steps scale with the value.
+  const fld = (k) => POOL_FIELDS.find((f) => f.key === k);
+  check(stepFor(fld("vol"), 38000) === 1000 && stepFor(fld("vol"), 900) === 20 && stepFor(fld("vol"), 120000) === 5000,
+    `volume steps, got ${[38000, 900, 120000].map((v) => stepFor(fld("vol"), v))}`);
+  check(stepFor(fld("ch"), 500) === 20 && stepFor(fld("cya"), 65) === 2 && stepFor(fld("salt"), 3000) === 100 && stepFor(fld("salt"), 500) === 100,
+    "CH / CYA / salt steps");
+  check(stepFor(fld("borate"), 0) === 1 && stepFor(fld("tempF"), 80) === 1, "minimum steps; temperature doesn't scale");
+  check(Number($("pool-vol").step) === stepFor(fld("vol"), Number($("pool-vol").value)), "volume input uses the scaled step");
+
+  // pH ceilings.
+  if (lsiAvailable()) {
+    // Composition only: two cells with the same TA but different pH show the same ceiling.
+    {
+      const saved = { ph: state.ph, ta: state.ta };
+      persistReady = false;
+      const shown = [PH_LEVELS[0], PH_LEVELS[PH_LEVELS.length - 1]].map((ph) => { onCellClick(ph, TA_LEVELS[1]); return $("ph-ceiling").textContent; });
+      check(shown[0] === shown[1] && shown[0] !== "—", `pH ceiling must not depend on the cell's pH, got ${shown.join(" vs ")}`);
+      state.ph = saved.ph; state.ta = saved.ta;
+      update();
+      persistReady = true;
+    }
+    // Arrow keys select cells and scroll past the window edge.
+  {
+    // The simulated keys move focus (which scrolls the page): put both back afterwards.
+    const prevFocus = document.activeElement, sx = scrollX, sy = scrollY;
+    const saved = { range: { ...state.range }, ph: state.ph, ta: state.ta };
+    persistReady = false;
+    const key = (k) => {
+      const el = cellEls[PH_LEVELS.indexOf(state.ph)][TA_LEVELS.indexOf(state.ta)];
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    };
+    state.range = sanitizeRange({ phMin: 7.4, taMin: 70 });
+    rebuildGrid();
+    onCellClick(7.4, 70);
+    key("ArrowDown"); key("ArrowRight");
+    check(state.ph === 7.5 && state.ta === 80 && cellEls[1][1].classList.contains("selected"), `arrows should select, got pH ${state.ph}/TA ${state.ta}`);
+    onCellClick(PH_LEVELS[PH_LEVELS.length - 1], 80);
+    key("ArrowDown");
+    check(state.ph === 8.2 && state.range.phMin === 7.5 && PH_LEVELS.includes(8.2), `ArrowDown past the last row should scroll, got pH ${state.ph}, window ${state.range.phMin}`);
+    key("ArrowUp"); key("Home");
+    check(state.ph === 8.1 && state.ta === TA_LEVELS[0], `ArrowUp then Home, got pH ${state.ph}/TA ${state.ta}`);
+    state.range = saved.range; state.ph = saved.ph; state.ta = saved.ta;
+    rebuildGrid();
+    update();
+    persistReady = true;
+    if (prevFocus && prevFocus !== document.body && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true });
+    else document.activeElement?.blur();
+    scrollTo(sx, sy);
+  }
+  // Formula pH ceiling vs. real app readings (from the formula file's notes).
+    const cal = { ph: 7.5, ch: 250, cya: 30, borate: 0, salt: 3000, tempF: 80 };
+    for (const [ta, want] of [[80, 8.24], [120, 8.43]]) {
+      const got = phCeilingPort({ ...cal, ta });
+      check(Math.abs(got - want) <= 0.01, `formula pH ceiling at TA ${ta}: expected ≈${want}, got ${got}`);
+    }
   }
 
   // Acid amount formatting: fl oz under 1 gal, gallons from 1 gal; range ends round inward.
