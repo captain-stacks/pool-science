@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>Pool science app</title>
 <style>
   :root {
@@ -14,7 +17,44 @@
     --focus: #1a5fd0;
     --note-bg: #e6f4ea;
     --note-text: #0d5223;
+    --on-note: #ffffff;       /* text on a --note-text background */
+    --hover: #eef0f3;
+    --soft: #f0f2f4;          /* quiet panels ("no acid needed") */
+    --na-bg: #e9ecef;         /* grid cell with no LSI */
+    --danger: #8a1c14;
+    --danger-bg: #fdecea;
+    --danger-border: #e9b4ae;
+    --warn-bg: #fff6d6;
+    --warn-text: #5c4600;
+    --swatch-border: rgba(0,0,0,.12);
+    --shadow: rgba(0,0,0,.18);
     color-scheme: light;
+  }
+  /* Dark theme follows the system setting. The four LSI status colours stay
+   * the same in both themes: they are the chart's meaning. */
+  @media screen and (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;          /* true black (OLED); cards are outlined, not lifted */
+      --surface: #000000;
+      --border: #30363d;
+      --text: #ffffff;        /* true white on true black */
+      --muted: #a8b1bb;
+      --focus: #6ea2ff;
+      --note-bg: #0f2216;
+      --note-text: #8fd6a4;
+      --on-note: #0f2416;
+      --hover: #1a1e23;
+      --soft: #14171a;
+      --na-bg: #1f2328;
+      --danger: #ff9a8f;
+      --danger-bg: #2a1210;
+      --danger-border: #6e3530;
+      --warn-bg: #2a230b;
+      --warn-text: #f3dc8a;
+      --swatch-border: rgba(255,255,255,.18);
+      --shadow: rgba(0,0,0,.55);
+      color-scheme: dark;
+    }
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -26,7 +66,7 @@
     font-size: 15px;
     line-height: 1.45;
   }
-  .wrap { max-width: 1060px; margin: 0 auto; padding: 8px 16px 40px; }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 0 16px 16px; } /* no top padding: the sticky pool bar starts where it sticks */
 
   header { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
   .pool-bar {
@@ -49,14 +89,14 @@
     font: inherit; font-size: .9rem; padding: 6px 12px; border-radius: 6px;
     border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer;
   }
-  button.plain:hover { background: #eef0f3; }
+  button.plain:hover { background: var(--hover); }
   .page-actions input {
     flex: 1 1 260px; min-width: 0; font: inherit; font-size: .85rem; padding: 6px 9px;
     border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .share-status { font-size: .85rem; color: var(--muted); }
-  .share-status.err { color: #8a1c14; }
+  .share-status.err { color: var(--danger); }
 
   :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
@@ -67,19 +107,29 @@
     margin-top: 20px;
     align-items: start;
   }
-  @media (max-width: 780px) { .layout { grid-template-columns: 1fr; } }
+  @media (max-width: 780px) { .layout { grid-template-columns: minmax(0, 1fr); } } /* minmax: a wide grid scrolls inside its card instead of widening the page */
 
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
   .card + .card { margin-top: 20px; }
   h2 { font-size: 1rem; margin: 0 0 12px; }
 
   /* ---------- Chart ---------- */
-  .chart-scroll { overflow-x: auto; }
-  :root { --corner-w: 3.4rem; --cell-min: 4.4rem; }
-  table.chart { border-collapse: separate; border-spacing: 5px; width: 100%; table-layout: fixed; }
+  .chart-scroll { overflow-x: auto; position: relative; } /* contains the absolutely-positioned .sr-only header text */
+  /* Cells have a fixed width (--cell-w) at every TA step, so the 10 ppm grid
+   * (4 columns) uses the same cells as the 5 ppm grid (7); the table is as
+   * wide as its columns (--cols is set by renderChart). */
+  /* --cell-w: 5 ppm steps (7 columns fit the chart card at full width);
+   * --cell-w10: 10 ppm steps, ~30% wider (as many columns as fit). */
+  :root { --corner-w: 3.4rem; --cell-w: 3.55rem; --cell-w10: 4.6rem; --sp: 3px; }
+  table.chart.wide { --cell-w: var(--cell-w10); }
+  table.chart {
+    border-collapse: separate; border-spacing: var(--sp); table-layout: fixed;
+    width: calc(var(--corner-w) + var(--cols, 4) * var(--cell-w) + (var(--cols, 4) + 2) * var(--sp));
+  }
+  .grid-fit { width: fit-content; max-width: 100%; } /* TA buttons row + grid shrink-wrap the table */
   /* Visually hidden, still read by screen readers. */
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  .chart th { font-size: .85rem; font-weight: 600; color: var(--muted); padding: 2px 4px; }
+  .chart th { font-size: .75rem; font-weight: 600; color: var(--muted); padding: 2px 1px; }
   .chart thead th { text-align: center; }
   .chart thead th.corner { text-align: right; width: var(--corner-w); font-weight: 500; font-size: .75rem; line-height: 1.2; }
   .chart tbody th { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
@@ -87,20 +137,20 @@
 
   .cell {
     display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px;
-    width: 100%; height: 100%; min-height: 4.4rem;
-    border: 0; border-radius: 7px; padding: 8px 4px 6px;
+    width: 100%; height: 100%; min-height: 3.9rem;
+    border: 0; border-radius: 7px; padding: 6px 2px 5px;
     font: inherit; cursor: pointer; text-align: center;
     transition: box-shadow .12s;
   }
-  .cell .val { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .cell.na { background: #e9ecef; color: var(--muted); } /* LSI unavailable */
+  .cell .val { font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cell.na { background: var(--na-bg); color: var(--muted); } /* LSI unavailable */
   .cell.selected { box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--text); }
   .cell:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
   .calc-note { margin: -4px 0 10px; font-size: .82rem; color: var(--muted); }
-  .note { display: block; margin-top: 3px; font-size: .7rem; font-weight: 600; line-height: 1.2; opacity: .95; } /* acid dose text in a cell */
+  .note { display: block; margin-top: 3px; font-size: .6rem; font-weight: 600; line-height: 1.2; opacity: .95; } /* acid dose text in a cell */
   .badge {
-    display: inline-block; background: var(--note-text); color: #fff;
+    display: inline-block; background: var(--note-text); color: var(--on-note);
     border-radius: 3px; padding: 0 4px; margin-right: 3px;
     font-size: .62rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; vertical-align: 1px;
   }
@@ -109,7 +159,7 @@
   :root { --phcol-w: 3rem; }
   .ta-range-row {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px;
-    margin-left: calc(var(--phcol-w) + 6px + var(--corner-w) + 10px);
+    margin-left: calc(var(--phcol-w) + 6px + 4px + var(--corner-w) + 2 * var(--sp));
   }
   .grid-row { display: flex; gap: 6px; align-items: stretch; }
   .grid-row .chart-scroll { flex: 1 1 auto; min-width: 0; padding: 4px; } /* room for the selected-cell ring */
@@ -125,8 +175,19 @@
   /* ---------- Legend ---------- */
   .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 16px; }
   .legend li { display: flex; align-items: center; gap: 10px; font-size: .88rem; }
-  .swatch { flex: none; width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(0,0,0,.12); }
+  .swatch { flex: none; width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--swatch-border); }
   .legend .range { color: var(--muted); font-variant-numeric: tabular-nums; display: block; font-size: .8rem; }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .card-head h2 { margin-bottom: 12px; }
+  button.close-btn {
+    flex: none; width: 1.9rem; height: 1.9rem; margin: -6px -6px 0 0; padding: 0;
+    font: inherit; font-size: 1.3rem; line-height: 1; color: var(--muted);
+    background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer;
+  }
+  button.close-btn:hover { color: var(--text); background: var(--hover); }
+  .legend-confirm { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--danger-bg); border: 1px solid var(--danger-border); font-size: .9rem; }
+  .legend-confirm p { margin: 0 0 8px; }
+  .legend-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
   /* ---------- Forms ---------- */
   .field-label { font-size: .82rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; padding: 0; }
@@ -144,19 +205,26 @@
     background: none; color: var(--muted); max-width: 12rem;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .tab:hover { color: var(--text); background: #eef0f3; }
+  .tab:hover { color: var(--text); background: var(--hover); }
   .tab[aria-selected="true"] { background: var(--surface); color: var(--text); font-weight: 600; border-color: var(--border); }
+  /* Dragging a tab to reorder: the dragged tab floats above its neighbours. */
+  .tab { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .tab.dragging {
+    position: relative; z-index: 2; cursor: grabbing; color: var(--text);
+    background: var(--surface); border-color: var(--border); box-shadow: 0 2px 8px var(--shadow);
+  }
+  .tabs.reordering .tab:not(.dragging) { transition: none; }
   .add-row { display: flex; gap: 8px; }
   .add-row input { flex: 1 1 auto; min-width: 0; }
   button.plain:disabled { opacity: .45; cursor: default; }
-  button.danger { color: #8a1c14; }
-  button.danger[data-armed="1"] { background: #fdecea; border-color: #e9b4ae; font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button.danger[data-armed="1"] { background: var(--danger-bg); border-color: var(--danger-border); font-weight: 600; }
   .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0 0 10px; font-size: .9rem; }
   .kv dt { color: var(--muted); }
   .kv dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
-  .res-warn { background: #fff6d6; color: #5c4600; border-radius: 6px; padding: 8px 10px; font-size: .85rem; margin-top: 10px; }
+  .res-warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 6px; padding: 8px 10px; font-size: .85rem; margin-top: 10px; }
   code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
-  .hint.err { color: #8a1c14; }
+  .hint.err { color: var(--danger); }
   .lsi-grid input, .add-row input {
     font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums;
@@ -177,7 +245,7 @@
   .res-explain { margin: 12px 0 10px; }
   .res-acid { border-radius: 6px; padding: 8px 10px; font-size: .9rem; }
   .res-acid.has { background: var(--note-bg); color: var(--note-text); font-weight: 600; }
-  .res-acid.none { background: #f0f2f4; color: var(--muted); }
+  .res-acid.none { background: var(--soft); color: var(--muted); }
   .res-acid .dose-detail { display: block; font-weight: 400; margin-top: 4px; }
   .res-acid .hint { display: block; font-weight: 400; }
   .dose-pick { margin-top: 14px; }
@@ -187,15 +255,21 @@
   .dose-ends { display: flex; justify-content: space-between; margin: 2px calc(5.2rem + 10px) 10px 0; font-size: .75rem; color: var(--muted); }
   .dose-future dd .from { color: var(--muted); font-weight: 400; font-size: .8rem; margin-left: 4px; }
   .lsi-chip { display: inline-block; padding: 1px 7px; border-radius: 4px; }
-  .res-error { background: #fdecea; color: #8a1c14; border-radius: 6px; padding: 10px 12px; font-size: .9rem; }
+  .res-error { background: var(--danger-bg); color: var(--danger); border-radius: 6px; padding: 10px 12px; font-size: .9rem; }
 
   /* 4-column grid on narrow phones */
   @media (max-width: 480px) {
-    table.chart { border-spacing: 3px; }
-    :root { --corner-w: 2.4rem; --cell-min: 3.55rem; --phcol-w: 2.4rem; }
-    .cell { padding: 6px 2px 5px; min-height: 3.8rem; }
-    .cell .val { font-size: .95rem; }
-    .note { font-size: .6rem; }
+    :root { --corner-w: 2.4rem; --cell-w: 2.9rem; --cell-w10: 3.75rem; --phcol-w: 2.4rem; }
+    .cell { padding: 5px 2px 4px; min-height: 3.4rem; }
+    .cell .val { font-size: .8rem; }
+    .note { font-size: .55rem; }
+
+    /* Compact pool bar: tighter tabs, "+" instead of "+ Add pool". */
+    .pool-bar { gap: 6px; }
+    .pool-bar .tabs { gap: 2px; }
+    .pool-bar .tab { padding: 6px 8px; font-size: .82rem; max-width: 7.5rem; }
+    .add-pool-btn { padding: 4px 11px; font-size: 1.1rem; line-height: 1.2; margin-bottom: 4px; }
+    .add-pool-btn .add-word { display: none; }
   }
 
 
@@ -218,7 +292,7 @@
   <!-- Pool switcher: sticky so it stays reachable while scrolling (esp. on phones). -->
   <nav class="pool-bar no-print" aria-label="Pools">
     <div class="tabs" role="tablist" aria-label="Pools" id="pool-tabs"></div>
-    <button type="button" class="plain add-pool-btn" id="add-pool-btn">+ Add pool</button>
+    <button type="button" class="plain add-pool-btn" id="add-pool-btn" aria-label="Add pool">+<span class="add-word"> Add pool</span></button>
   </nav>
 
   <div class="layout">
@@ -227,6 +301,7 @@
         <h2 id="chart-h">LSI by pH and total alkalinity</h2>
         <p class="calc-note" id="calc-note"></p>
         <p class="calc-note" id="dose-note"></p>
+        <div class="grid-fit">
         <div class="ta-range-row no-print">
           <button type="button" class="plain scroll-btn" id="ta-prev" aria-label="Show lower TA">◀</button>
           <span class="range-label" id="ta-range-text" aria-live="polite"></span>
@@ -242,10 +317,21 @@
             <table class="chart" id="chart"></table>
           </div>
         </div>
+        </div>
       </section>
       <section class="card" id="legend-card" aria-labelledby="legend-h">
-        <h2 id="legend-h">Legend</h2>
+        <div class="card-head">
+          <h2 id="legend-h">Legend</h2>
+          <button type="button" class="close-btn" id="legend-close" aria-label="Close legend" title="Close legend">×</button>
+        </div>
         <ul class="legend" id="legend"></ul>
+        <div class="legend-confirm" id="legend-confirm" role="alert" hidden>
+          <p>Hide the legend? <strong>It won't be shown again</strong> in this browser.</p>
+          <div class="legend-confirm-actions">
+            <button type="button" class="plain danger" id="legend-hide">Hide legend</button>
+            <button type="button" class="plain" id="legend-keep">Cancel</button>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -286,13 +372,19 @@
  *    Grid and legend are driven from these constants. LSI values
  *    are not stored: every cell is calculated from the active pool's data.
  * ===================================================================== */
-// Axes the grid can show. The grid is always GRID_ROWS × GRID_COLS; the
+// Axes the grid can show. The grid is always GRID_ROWS × gridCols(); the
 // scroll buttons move that window along each axis. PH_LEVELS / TA_LEVELS
 // hold the slice currently on screen.
 const PH_AXIS = { name: "pH", min: 6.8, max: 8.6, step: 0.1, dec: 1, unit: "" };
-const TA_AXIS = { name: "TA", min: 40,  max: 260, step: 10,  dec: 0, unit: " ppm" };
+const TA_AXIS = { name: "TA", min: 40,  max: 260, step: 10,  dec: 0, unit: " ppm" }; // step: 10, or 5 (setTaStep)
 const GRID_ROWS = 8; // pH levels shown
-const GRID_COLS = 4; // TA levels shown
+const TA_SPAN = 30;  // ppm of TA shown at 5 ppm steps (7 columns)
+// TA levels shown: 7 at 5 ppm steps; at 10 ppm steps, as many as fit the
+// chart card without scrolling (fitTaCols, re-measured on resize), at least 4.
+const MIN_TA_COLS = 4;
+let fitTaCols = MIN_TA_COLS;
+let fitTaCellPx = 0; // >0: cell width squeezed so MIN_TA_COLS still fit (very narrow screens)
+const gridCols = () => TA_AXIS.step === 5 ? Math.round(TA_SPAN / 5) + 1 : fitTaCols;
 const DEFAULT_RANGE = { phMin: 7.4, phMax: 8.1, taMin: 70, taMax: 100 };
 
 // Snap v onto the axis' step grid, clamped to the axis bounds. Rounding via
@@ -386,7 +478,7 @@ function fmtPh(ph) { return Number.isInteger(ph) ? ph.toFixed(1) : String(ph); }
 // amounts.
 const OZ_PER_GAL = 128;
 function acidAmount(oz) {
-  if (oz < OZ_PER_GAL) return { text: Number.isInteger(oz) ? String(oz) : oz.toFixed(1), unit: "fl oz" };
+  if (oz < OZ_PER_GAL) return { text: String(Number(oz.toFixed(1))), unit: "fl oz" };
   return { text: (oz / OZ_PER_GAL).toFixed(2), unit: "gal" };
 }
 function fmtAcid(oz) { const a = acidAmount(oz); return `${a.text} ${a.unit}`; }
@@ -411,7 +503,7 @@ const POOL_FIELDS = [
   { key: "vol",    label: "Pool volume",         unit: "gal", value: 38000, step: 10,  scale: true, lsi: false },
   { key: "ch",     label: "Calcium hardness",    unit: "ppm", value: 500,  step: 5,   scale: true },
   { key: "cya",    label: "Cyanuric acid",       unit: "ppm", value: 65,   step: 1,   scale: true },
-  { key: "borate", label: "Borate",              unit: "ppm", value: 0,    step: 1,   scale: true },
+  { key: "borate", label: "Borate",              unit: "ppm", value: 0,    step: 1,   scale: true, hidden: true }, // no input; kept in saved/shared data
   { key: "salt",   label: "TDS / salt",          unit: "ppm", value: 3000, step: 100, scale: true },
   { key: "tempF",  label: "Water temperature",   unit: "°F",  value: 80,   step: 1 },
 ];
@@ -547,13 +639,36 @@ function afterDose(dc, ph, ta, oz) {
   return afterAcid(dc, ph, ta, (lo + hi) / 2);
 }
 
-/* Doses round to whole fl oz, or 0.1 fl oz under 10 fl oz (small pools,
- * where 1 fl oz moves LSI a lot). Low end rounds up, high end down. */
-const doseStep = (oz) => (oz < 10 ? 0.1 : 1);
+/* Dose steps grow with the dose: the largest of 0.5, 1, 2, 4, 8, 16, 32,
+ * 64 fl oz (kitchen measures: 8 = a cup, 16 = a pint, 32 = a quart) that is
+ * at most ~6% of the dose; never below 0.5 fl oz. Each step divides the next,
+ * so a value on a coarse step is also on every finer one. Low end of a range
+ * rounds up, high end down. */
+const DOSE_STEPS = [0.5, 1, 2, 4, 8, 16, 32, 64];
+const DOSE_STEP_FRACTION = 0.06;
+function doseStep(oz) {
+  let st = DOSE_STEPS[0];
+  for (const s of DOSE_STEPS) if (s <= oz * DOSE_STEP_FRACTION) st = s;
+  return st;
+}
+
+/* Every dose the slider offers from lo to hi (both already rounded),
+ * stepping by doseStep() of the current value. */
+function doseLadder(lo, hi) {
+  const out = [lo];
+  for (let v = lo; ;) {
+    const st = doseStep(v);
+    v = (Math.floor(v / st + 1e-9) + 1) * st;
+    if (v >= hi - 1e-9) break;
+    out.push(v);
+  }
+  if (hi > lo) out.push(hi);
+  return out;
+}
 function roundDose(oz, dir) {
   const st = doseStep(oz);
   const v = dir === "up" ? Math.ceil(oz / st - 1e-9) * st : Math.floor(oz / st + 1e-9) * st;
-  return Number(v.toFixed(1));
+  return Number(v.toFixed(2));
 }
 
 /* Acid suggestion for one cell, given its current LSI:
@@ -633,8 +748,12 @@ function renderChart() {
   const table = $("chart");
   table.textContent = "";
   cellEls.length = 0;
-  // Keep cells legible when many columns are shown; .chart-scroll scrolls sideways.
-  table.style.minWidth = `calc(var(--corner-w) + ${TA_LEVELS.length} * var(--cell-min))`;
+  // Same cell size at any TA step; the table is as wide as its columns
+  // (CSS --cols) and .chart-scroll scrolls sideways if it doesn't fit.
+  table.style.setProperty("--cols", TA_LEVELS.length);
+  table.classList.toggle("wide", TA_AXIS.step === 10); // 10 ppm: wider cells
+  if (TA_AXIS.step === 10 && fitTaCellPx) table.style.setProperty("--cell-w10", `${fitTaCellPx}px`);
+  else table.style.removeProperty("--cell-w10");
 
   const caption = document.createElement("caption");
   caption.className = "sr-only"; // screen readers only
@@ -651,7 +770,7 @@ function renderChart() {
   for (const ta of TA_LEVELS) {
     const th = document.createElement("th");
     th.scope = "col";
-    th.textContent = `${ta} ppm`;
+    th.innerHTML = `${ta}<span class="sr-only"> ppm</span>`; // unit is in the corner label / caption
     hr.appendChild(th);
   }
   thead.appendChild(hr);
@@ -689,12 +808,12 @@ function renderChart() {
 }
 
 /* =====================================================================
- * 5b. SCROLL BUTTONS — the grid stays GRID_ROWS × GRID_COLS; the arrow
+ * 5b. SCROLL BUTTONS — the grid stays GRID_ROWS × gridCols(); the arrow
  *     buttons move the window one level along each axis.
  * ===================================================================== */
 const SCROLLERS = [
   { axis: PH_AXIS, prev: "ph-prev", next: "ph-next", minKey: "phMin", maxKey: "phMax", count: GRID_ROWS },
-  { axis: TA_AXIS, prev: "ta-prev", next: "ta-next", minKey: "taMin", maxKey: "taMax", count: GRID_COLS },
+  { axis: TA_AXIS, prev: "ta-prev", next: "ta-next", minKey: "taMin", maxKey: "taMax", get count() { return gridCols(); } },
 ];
 
 // Highest first level that still fits `count` levels on the axis.
@@ -707,6 +826,8 @@ function windowAt(axis, start, count) {
 }
 
 function setLevels() {
+  // The column count can change (window resize), so re-derive the TA end.
+  [state.range.taMin, state.range.taMax] = windowAt(TA_AXIS, state.range.taMin, gridCols());
   PH_LEVELS = axisLevels(PH_AXIS, state.range.phMin, state.range.phMax);
   TA_LEVELS = axisLevels(TA_AXIS, state.range.taMin, state.range.taMax);
 }
@@ -714,6 +835,36 @@ function setLevels() {
 const nearestLevel = (levels, x) => levels.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
 
 /* Rebuild the grid for the current window. */
+/* How many TA columns fit the chart card without sideways scrolling,
+ * from the CSS sizes: table = corner + n·cell + (n + 2)·spacing. */
+function measureTaCols() {
+  const card = $("chart-card");
+  if (!card || !card.clientWidth) return { cols: fitTaCols, cellPx: fitTaCellPx };
+  const cs = getComputedStyle(card), root = getComputedStyle(document.documentElement);
+  const rem = parseFloat(root.fontSize) || 16;
+  const len = (v) => { v = v.trim(); return v.endsWith("rem") ? parseFloat(v) * rem : parseFloat(v); };
+  const cell = len(root.getPropertyValue("--cell-w10")), corner = len(root.getPropertyValue("--corner-w"));
+  const sp = len(root.getPropertyValue("--sp"));
+  const phCol = card.querySelector(".ph-range-col");
+  const avail = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    - (phCol ? phCol.offsetWidth : 0) - 6 /* .grid-row gap */ - 8 /* .chart-scroll padding */;
+  const n = Math.floor((avail - corner - 2 * sp + 0.5) / (cell + sp));
+  const total = Math.round((TA_AXIS.max - TA_AXIS.min) / 10) + 1;
+  const cols = Math.max(MIN_TA_COLS, Math.min(n, total));
+  // Too narrow for even MIN_TA_COLS at full width: shrink cells to fit.
+  const squeeze = n < MIN_TA_COLS ? Math.floor((avail - corner - (cols + 2) * sp) / cols * 10) / 10 : 0;
+  return { cols, cellPx: squeeze };
+}
+
+/* Re-measure; true if the 10 ppm column count or cell squeeze changed. */
+function refitTaCols() {
+  const { cols, cellPx } = measureTaCols();
+  if (cols === fitTaCols && cellPx === fitTaCellPx) return false;
+  fitTaCols = cols;
+  fitTaCellPx = cellPx;
+  return true;
+}
+
 function rebuildGrid() {
   setLevels();
   if (!PH_LEVELS.includes(state.ph)) state.ph = nearestLevel(PH_LEVELS, state.ph);
@@ -757,7 +908,7 @@ function updateRangeUi() {
 function sanitizeRange(r) {
   if (!r || typeof r !== "object" || !Number.isFinite(r.phMin) || !Number.isFinite(r.taMin)) return null;
   const [phMin, phMax] = windowAt(PH_AXIS, r.phMin, GRID_ROWS);
-  const [taMin, taMax] = windowAt(TA_AXIS, r.taMin, GRID_COLS);
+  const [taMin, taMax] = windowAt(TA_AXIS, r.taMin, gridCols());
   return { phMin, phMax, taMin, taMax };
 }
 
@@ -807,6 +958,25 @@ function updateGrid() {
     el.title = label;
     el.setAttribute("aria-label", label);
   }));
+}
+
+/* The legend can be closed for good (in this browser): the × asks first,
+ * warning that it won't come back; the choice is saved with local settings. */
+let legendHidden = false;
+function setLegendHidden(hidden) {
+  legendHidden = !!hidden;
+  $("legend-card").hidden = legendHidden;
+  saveLocal();
+}
+function showLegendConfirm(show) {
+  $("legend-confirm").hidden = !show;
+  $("legend-close").setAttribute("aria-expanded", String(show));
+  if (show) $("legend-keep").focus();
+}
+function initLegendClose() {
+  $("legend-close").addEventListener("click", () => showLegendConfirm($("legend-confirm").hidden));
+  $("legend-keep").addEventListener("click", () => { showLegendConfirm(false); $("legend-close").focus(); });
+  $("legend-hide").addEventListener("click", () => { showLegendConfirm(false); setLegendHidden(true); });
 }
 
 function renderLegend() {
@@ -890,7 +1060,7 @@ function updateSelected() {
   const { base, reason } = poolBase();
   if (!base) return fail(reason);
   const res = computeLsi({ ...base, ph, ta });
-  if (!res) return fail("The formula can't produce an index here (no carbonate alkalinity left after CYA and borate).");
+  if (!res) return fail("The formula can't produce an index here (no carbonate alkalinity left after CYA).");
 
   const si = round2(res.si);
   const st = classify(si);
@@ -912,7 +1082,7 @@ function updateSelected() {
     <p class="res-explain">${st.explain}</p>
     <dl class="kv">
       <dt>Carbonate alkalinity</dt><dd>${res.carbonateAlkPpm.toFixed(1)} ppm</dd>
-      <dt>CYA + borate alkalinity</dt><dd>${res.cyaBorateAlkPpm.toFixed(1)} ppm</dd>
+      <dt>CYA alkalinity</dt><dd>${res.cyaBorateAlkPpm.toFixed(1)} ppm</dd>
       <dt title="The pH the water's pH drifts up to over time">pH ceiling</dt>
       <dd id="ph-ceiling">${fmtCeiling(phCeilingPort({ ...base, ph, ta }))}</dd>
     </dl>
@@ -952,11 +1122,12 @@ function acidAdviceHtml(ph, ta, lsi) {
 
 function doseSliderHtml(sug) {
   const lo = sug.minOz, hi = sug.maxOz;
+  const n = doseLadder(lo, hi).length;
   return `
     <div class="dose-pick">
       <label class="field-label" for="dose-slider">Your dose</label>
       <div class="dose-row">
-        <input type="range" id="dose-slider" min="${lo}" max="${hi}" step="${doseStep(lo)}">
+        <input type="range" id="dose-slider" min="0" max="${n - 1}" step="1">
         <output id="dose-oz" for="dose-slider"></output>
       </div>
       <div class="dose-ends" aria-hidden="true"><span>${fmtAcid(lo)}</span><span>${fmtAcid(hi)}</span></div>
@@ -971,10 +1142,14 @@ function wireDoseSlider() {
   if (!doseCtx || !el) return;
   const { sug } = doseCtx;
   const key = `${activeIdx}|${doseCtx.ph}|${doseCtx.ta}`;
+  const ladder = doseCtx.ladder = doseLadder(sug.minOz, sug.maxOz);
+  // The slider moves through the ladder's doses (its value is an index).
   const saved = doseChoice.get(key);
-  el.value = Number.isFinite(saved) ? Math.min(Math.max(saved, sug.minOz), sug.maxOz) : sug.minOz;
+  let idx = 0;
+  if (Number.isFinite(saved)) ladder.forEach((oz, i) => { if (Math.abs(oz - saved) < Math.abs(ladder[idx] - saved)) idx = i; });
+  el.value = idx;
   el.addEventListener("input", () => {
-    doseChoice.set(key, Number(el.value));
+    doseChoice.set(key, ladder[Number(el.value)]);
     renderDoseFuture();
   });
   renderDoseFuture();
@@ -985,7 +1160,7 @@ function renderDoseFuture() {
   const el = $("dose-slider");
   if (!doseCtx || !el) return;
   const { dc, ph, ta } = doseCtx;
-  const oz = Number(Number(el.value).toFixed(1));
+  const oz = doseCtx.ladder[Number(el.value)] ?? doseCtx.sug.minOz;
   $("dose-oz").textContent = fmtAcid(oz);
   const after = afterDose(dc, ph, ta, oz);
   const out = $("dose-future");
@@ -1026,6 +1201,7 @@ function renderPoolFields() {
   box.appendChild(nameLabel);
 
   for (const f of POOL_FIELDS) {
+    if (f.hidden) continue;
     const label = document.createElement("label");
     const span = Object.assign(document.createElement("span"),
       { className: "field-label", textContent: f.unit ? `${f.label} (${f.unit})` : f.label });
@@ -1057,7 +1233,9 @@ function renderTabs() {
     b.setAttribute("aria-controls", "pool-panel");
     b.tabIndex = i === activeIdx ? 0 : -1;
     b.textContent = b.title = poolTitle(p, i);
+    b.title = pools.length > 1 ? `${b.textContent} — drag to reorder` : b.textContent;
     b.addEventListener("click", () => { selectPool(i); $(`pool-tab-${i}`).focus(); });
+    b.addEventListener("pointerdown", onTabPointerDown);
     box.appendChild(b);
   });
   $("pool-panel").setAttribute("aria-labelledby", `pool-tab-${activeIdx}`);
@@ -1070,9 +1248,132 @@ function renderTabs() {
   $("add-pool-btn").title = pools.length >= MAX_POOLS ? `Up to ${MAX_POOLS} pools` : "";
 }
 
+/* Move the pool at index `from` to index `to`, keeping the same pool active. */
+function movePool(from, to) {
+  const n = pools.length;
+  to = Math.max(0, Math.min(to, n - 1));
+  if (from === to || from < 0 || from >= n) return false;
+  const active = activePool();
+  const [p] = pools.splice(from, 1);
+  pools.splice(to, 0, p);
+  activeIdx = pools.indexOf(active);
+  renderTabs();
+  saveLocal();
+  return true;
+}
+
+/* Drag a tab sideways to reorder. A mouse/pen drag starts once the pointer
+ * moves a few px; a touch drag starts after a short hold, so a quick swipe
+ * still scrolls the tab strip. The dragged tab follows the pointer and the
+ * DOM order changes as it passes its neighbours' midpoints; the pools array
+ * is reordered on release. */
+const TAB_DRAG_PX = 6, TAB_HOLD_MS = 350, TAB_EDGE_PX = 32;
+let tabDrag = null;
+
+function onTabPointerDown(e) {
+  if (tabDrag || pools.length < 2 || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const el = e.currentTarget, box = $("pool-tabs");
+  tabDrag = {
+    el, box, id: e.pointerId, touch: e.pointerType === "touch",
+    from: Number(el.dataset.idx), startX: e.clientX, startY: e.clientY, x: e.clientX,
+    active: false, timer: 0, raf: 0,
+    grab: e.clientX - box.getBoundingClientRect().left + box.scrollLeft - el.offsetLeft,
+  };
+  if (tabDrag.touch) tabDrag.timer = setTimeout(startTabDrag, TAB_HOLD_MS);
+  window.addEventListener("pointermove", onTabPointerMove);
+  window.addEventListener("pointerup", endTabDrag);
+  window.addEventListener("pointercancel", cancelTabDrag);
+  window.addEventListener("touchmove", blockTouchScroll, { passive: false });
+}
+
+function startTabDrag() {
+  const d = tabDrag;
+  if (!d || d.active) return;
+  d.active = true;
+  d.el.classList.add("dragging");
+  d.box.classList.add("reordering");
+  try { d.el.setPointerCapture(d.id); } catch (_) {}
+  if (d.touch && navigator.vibrate) navigator.vibrate(10);
+  d.raf = requestAnimationFrame(tabDragFrame);
+}
+
+function onTabPointerMove(e) {
+  const d = tabDrag;
+  if (!d || e.pointerId !== d.id) return;
+  d.x = e.clientX;
+  if (d.active) return; // tabDragFrame does the work
+  const moved = Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > TAB_DRAG_PX;
+  if (!moved) return;
+  if (d.touch) cancelTabDrag(); // moved before the hold: it's a scroll
+  else startTabDrag();
+}
+
+// Once a touch drag has started, stop the page/strip from scrolling.
+function blockTouchScroll(e) { if (tabDrag && tabDrag.active) e.preventDefault(); }
+
+/* Each frame: scroll the strip near its edges, place the dragged tab under
+ * the pointer and swap it past any neighbour whose midpoint it has crossed. */
+function tabDragFrame() {
+  const d = tabDrag;
+  if (!d || !d.active) return;
+  const { el, box } = d;
+  const r = box.getBoundingClientRect();
+  if (d.x < r.left + TAB_EDGE_PX) box.scrollLeft -= 8;
+  else if (d.x > r.right - TAB_EDGE_PX) box.scrollLeft += 8;
+
+  const left = d.x - r.left + box.scrollLeft - d.grab; // where the tab should sit
+  const mid = left + el.offsetWidth / 2;
+  let prev = el.previousElementSibling, next = el.nextElementSibling;
+  while (next && mid > next.offsetLeft + next.offsetWidth / 2) { next.after(el); next = el.nextElementSibling; }
+  while (prev && mid < prev.offsetLeft + prev.offsetWidth / 2) { prev.before(el); prev = el.previousElementSibling; }
+  const min = 0, max = box.scrollWidth - el.offsetWidth;
+  el.style.transform = `translateX(${Math.max(min, Math.min(left, max)) - el.offsetLeft}px)`;
+  d.raf = requestAnimationFrame(tabDragFrame);
+}
+
+function teardownTabDrag() {
+  const d = tabDrag;
+  tabDrag = null;
+  clearTimeout(d.timer);
+  cancelAnimationFrame(d.raf);
+  window.removeEventListener("pointermove", onTabPointerMove);
+  window.removeEventListener("pointerup", endTabDrag);
+  window.removeEventListener("pointercancel", cancelTabDrag);
+  window.removeEventListener("touchmove", blockTouchScroll);
+  d.el.classList.remove("dragging");
+  d.box.classList.remove("reordering");
+  d.el.style.transform = "";
+  return d;
+}
+
+function cancelTabDrag() {
+  if (!tabDrag) return;
+  const d = teardownTabDrag();
+  if (d.active) renderTabs(); // put the tabs back in pool order
+}
+
+function endTabDrag(e) {
+  if (!tabDrag || e.pointerId !== tabDrag.id) return;
+  const d = teardownTabDrag();
+  if (!d.active) return; // a plain click: let it select the tab
+  // Swallow the click that follows the drop, so the drag doesn't also select.
+  // (Touch drops often fire no click, so drop the guard shortly after.)
+  const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 50);
+  const to = [...d.box.children].indexOf(d.el);
+  if (!movePool(d.from, to)) renderTabs();
+}
+
 function onTabKey(e) {
   if (!e.target.classList.contains("tab")) return;
   const n = pools.length;
+  // Shift+←/→ moves the focused tab (keyboard reordering).
+  if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    e.preventDefault();
+    if (movePool(activeIdx, activeIdx + (e.key === "ArrowLeft" ? -1 : 1))) $(`pool-tab-${activeIdx}`).focus();
+    return;
+  }
   let i = activeIdx;
   switch (e.key) {
     case "ArrowLeft": i = (i - 1 + n) % n; break;
@@ -1089,7 +1390,7 @@ function onTabKey(e) {
 function renderPoolPanel() {
   const p = activePool();
   $("pool-name").value = p.name;
-  for (const f of POOL_FIELDS) { const el = $(`pool-${f.key}`); el.value = p.values[f.key]; setStep(el, f); }
+  for (const f of POOL_FIELDS) { if (f.hidden) continue; const el = $(`pool-${f.key}`); el.value = p.values[f.key]; setStep(el, f); }
   renderTabs();
   $("delete-pool").hidden = pools.length < 2;
   disarmDelete();
@@ -1156,13 +1457,41 @@ const STORAGE_KEY = "poolWaterBalance.v1";
 let persistReady = false; // no saving until init() has applied saved/shared settings
 
 // Snapshot of every user input, including all pools.
-// forShare: leave out what share links don't carry (selected cells).
+// forShare: leave out what share links don't carry (selected cells, the
+// 5 ppm TA step preference and the hidden legend, which stay in this browser only).
 function getSettings(forShare = false) {
-  return {
+  const s = {
     v: 9,
     active: activeIdx,
     pools: pools.map((p) => poolSnapshot(p, forShare)),
   };
+  if (!forShare) {
+    s.taStep = TA_AXIS.step;
+    if (legendHidden) s.hideLegend = true;
+  }
+  return s;
+}
+
+/* TA column step for the grid: 10 ppm (default) or 5 ppm. Set with
+ * ?tastep=5 / ?tastep=10 in the URL; remembered in localStorage, not shared.
+ * 5 ppm steps show TA_SPAN ppm in 7 columns; 10 ppm steps fill the card.
+ * Changing it re-snaps every pool's TA window and selected cell onto the new
+ * step. Returns true if it changed. */
+const TA_STEPS = [10, 5];
+function setTaStep(step) {
+  if (!TA_STEPS.includes(step) || TA_AXIS.step === step) return false;
+  TA_AXIS.step = step;
+  for (const p of pools) {
+    p.range = sanitizeRange(p.range) || { ...DEFAULT_RANGE };
+    p.sel.ta = snapTo(TA_AXIS, p.sel.ta);
+  }
+  return true;
+}
+
+/* URL toggle: ?tastep=5 or ?tastep=10 → that step, else null. */
+function taStepFromSearch(search) {
+  const v = Number(new URLSearchParams(search).get("tastep"));
+  return TA_STEPS.includes(v) ? v : null;
 }
 
 // Settings come from storage or a URL, so treat them as untrusted: only
@@ -1370,6 +1699,7 @@ async function loadFromHash() {
 async function init() {
   renderPoolFields();
   renderLegend();
+  initLegendClose();
   initScrollButtons();
   $("chart").addEventListener("keydown", onGridKey);
   $("share-btn").addEventListener("click", onShare);
@@ -1377,9 +1707,31 @@ async function init() {
   $("delete-pool").addEventListener("click", onDeletePool);
   $("delete-pool").addEventListener("blur", disarmDelete);
   $("pool-tabs").addEventListener("keydown", onTabKey);
+  $("pool-tabs").addEventListener("contextmenu", e => { if (tabDrag) e.preventDefault(); }); // long-press drag on phones
 
   // A shared link wins over this browser's saved inputs.
-  applySettings((await loadFromHash()) || loadLocal());
+  // The TA step is this browser's own preference, so it comes from local
+  // storage even when a shared link supplies the pools.
+  // ?tastep=5 / ?tastep=10 in the URL changes it (then saved locally); the
+  // parameter is removed from the address bar so it doesn't end up in share links.
+  const local = loadLocal();
+  setTaStep(taStepFromSearch(location.search) || (local && local.taStep));
+  const params = new URLSearchParams(location.search);
+  if (params.has("tastep")) {
+    params.delete("tastep");
+    const q = params.toString();
+    try { history.replaceState(null, "", location.pathname + (q ? `?${q}` : "") + location.hash); } catch { /* ignore */ }
+  }
+  applySettings((await loadFromHash()) || local);
+  setLegendHidden(local && local.hideLegend);
+  refitTaCols();
+  let resizeRaf = 0;
+  window.addEventListener("resize", () => {
+    cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(() => {
+      if (refitTaCols() && TA_AXIS.step === 10) { rebuildGrid(); update(); }
+    });
+  });
 
   rebuildGrid();
   renderPoolPanel();

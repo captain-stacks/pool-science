@@ -18,6 +18,12 @@ async function runSelfTests() {
   const failures = [];
   const check = (cond, msg) => { count++; if (!cond) { failed++; failures.push(msg); } console.assert(cond, msg); };
 
+  // Pin the 10 ppm grid to 4 columns so window checks don't depend on the
+  // test browser's width (fitting is tested separately below).
+  const fitSaved = fitTaCols, cellSaved = fitTaCellPx;
+  fitTaCols = MIN_TA_COLS; fitTaCellPx = 0;
+  rebuildGrid(); update();
+
   // classify(): edges plus one value inside each band.
   const cases = [[0.30, S], [0.51, S], [0, I], [0.29, I], [-0.01, A], [-0.29, A], [-0.30, C], [-0.31, C]];
   for (const [v, want] of cases) {
@@ -29,7 +35,7 @@ async function runSelfTests() {
     "grid values: no + on positives, − kept on negatives");
 
   // Axis levels and range handling.
-  check(maxStart(TA_AXIS, GRID_COLS) === 230, "TA should scroll up to a 230–260 ppm window");
+  check(maxStart(TA_AXIS, gridCols()) === 230, "TA should scroll up to a 230–260 ppm window");
   check(JSON.stringify(axisLevels(PH_AXIS, 7.4, 8.1)) === "[7.4,7.5,7.6,7.7,7.8,7.9,8,8.1]", "default pH levels should be exact");
   check(JSON.stringify(axisLevels(TA_AXIS, 70, 100)) === "[70,80,90,100]", "default TA levels");
   check(snapTo(PH_AXIS, 7.7000001) === 7.7 && snapTo(PH_AXIS, 99) === PH_AXIS.max && snapTo(TA_AXIS, 64) === 60, "snapTo should snap and clamp");
@@ -38,8 +44,8 @@ async function runSelfTests() {
   check(JSON.stringify(sanitizeRange({ phMin: 7.0, phMax: 7.2, taMin: 50, taMax: 60 })) === JSON.stringify({ phMin: 7, phMax: 7.7, taMin: 50, taMax: 80 }),
     "saved range should expand to the fixed grid size");
   check(sanitizeRange({ phMin: "x", taMin: 70 }) === null, "non-numeric range should be rejected");
-  check(PH_LEVELS.length === GRID_ROWS && TA_LEVELS.length === GRID_COLS, "grid size should stay fixed");
-  check(cellEls.length === GRID_ROWS && cellEls[0].length === GRID_COLS, "rendered grid should be GRID_ROWS × GRID_COLS");
+  check(PH_LEVELS.length === GRID_ROWS && TA_LEVELS.length === gridCols(), "grid size should stay fixed");
+  check(cellEls.length === GRID_ROWS && cellEls[0].length === gridCols(), "rendered grid should be GRID_ROWS × gridCols()");
   {
     const saved = { range: { ...state.range }, ph: state.ph, ta: state.ta };
     const [ph, ta] = SCROLLERS;
@@ -51,7 +57,7 @@ async function runSelfTests() {
     scrollWindow(ph, +1);
     check(state.range.phMin === 6.9 && state.range.phMax === 7.6 && PH_LEVELS.length === GRID_ROWS, "▼ should move the pH window by one level");
     for (let i = 0; i < 40; i++) scrollWindow(ta, +1);
-    check(state.range.taMin === maxStart(TA_AXIS, GRID_COLS) && $("ta-next").getAttribute("aria-disabled") === "true" && TA_LEVELS.length === GRID_COLS,
+    check(state.range.taMin === maxStart(TA_AXIS, gridCols()) && $("ta-next").getAttribute("aria-disabled") === "true" && TA_LEVELS.length === gridCols(),
       "▶ should stop at the last full window");
     state.range = saved.range; state.ph = saved.ph; state.ta = saved.ta;
     rebuildGrid();
@@ -109,7 +115,45 @@ async function runSelfTests() {
       update();
       persistReady = true;
     }
-    // Arrow keys select cells and scroll past the window edge.
+    // Optional 5 ppm TA step (?tastep=5): same span, more columns; arrows follow it; saved locally, not shared.
+  {
+    const prevFocus = document.activeElement, sx = scrollX, sy = scrollY;
+    const saved = { range: { ...state.range }, ph: state.ph, ta: state.ta, step: TA_AXIS.step };
+    persistReady = false;
+    check(taStepFromSearch("?tastep=5") === 5 && taStepFromSearch("?x=1&tastep=10") === 10 &&
+      taStepFromSearch("?tastep=7") === null && taStepFromSearch("") === null, "?tastep= URL toggle parsing");
+    const setStep = (st) => { setTaStep(st); rebuildGrid(); update(); };
+    setStep(5);
+    check(TA_AXIS.step === 5 && TA_LEVELS.length === 7 && TA_LEVELS[1] - TA_LEVELS[0] === 5 &&
+      TA_LEVELS[TA_LEVELS.length - 1] - TA_LEVELS[0] === TA_SPAN,
+      `5 ppm steps: 7 columns 5 apart over the same ${TA_SPAN} ppm span, got ${TA_LEVELS}`);
+    const w5 = cellEls[0][0].getBoundingClientRect();
+    check(cellEls[0].length === 7, "5 ppm steps: 7 columns rendered");
+    check(document.documentElement.scrollWidth <= innerWidth, "5 ppm steps: the wide grid scrolls in its card, not the page");
+    check(maxStart(TA_AXIS, gridCols()) === 230, "5 ppm steps: last window still 230–260");
+    check(getSettings().taStep === 5 && !("taStep" in getSettings(true)), "TA step: saved locally, not in share links");
+    state.range = sanitizeRange({ phMin: 7.4, taMin: 70 });
+    rebuildGrid();
+    onCellClick(7.4, 70);
+    cellEls[0][0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    check(state.ta === 75, `5 ppm steps: ArrowRight should go 70 → 75, got ${state.ta}`);
+    setStep(10);
+    check(TA_LEVELS.length === 4 && TA_AXIS.step === 10 && TA_LEVELS.every((t) => t % 10 === 0) && state.ta % 10 === 0,
+      `back to 10 ppm: windows and selection should snap to 10s, got ${TA_LEVELS} / ${state.ta}`);
+    const w10 = cellEls[0][0].getBoundingClientRect();
+    const ratio = w10.width / w5.width;
+    check(ratio > 1.25 && ratio < 1.35 && Math.abs(w5.height - w10.height) < 1.5,
+      `10 ppm cells should be ~30% wider than 5 ppm (same height), got ${w5.width.toFixed(1)}×${w5.height.toFixed(1)} vs ${w10.width.toFixed(1)}×${w10.height.toFixed(1)}`);
+    if (saved.step !== TA_AXIS.step) setTaStep(saved.step);
+    state.range = saved.range; state.ph = saved.ph; state.ta = saved.ta;
+    rebuildGrid();
+    update();
+    persistReady = true;
+    if (prevFocus && prevFocus !== document.body && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true });
+    else document.activeElement?.blur();
+    scrollTo(sx, sy);
+  }
+  // Arrow keys select cells and scroll past the window edge.
   {
     // The simulated keys move focus (which scrolls the page): put both back afterwards.
     const prevFocus = document.activeElement, sx = scrollX, sy = scrollY;
@@ -152,7 +196,14 @@ async function runSelfTests() {
   check(fmtDose({ minOz: 128, maxOz: 256 }) === "Add 1.00–2.00 gal", "exact gallons");
   check(fmtDose({ minOz: 130, maxOz: 131 }) === "Add 1.02 gal", `narrow gallon range collapses, got ${fmtDose({ minOz: 130, maxOz: 131 })}`);
   check(fmtAcid(127) === "127 fl oz" && fmtAcid(150) === "1.17 gal" && fmtAcid(2.5) === "2.5 fl oz", "single amounts");
-  check(roundDose(2.41, "up") === 2.5 && roundDose(2.49, "down") === 2.4 && roundDose(57.2, "up") === 58 && roundDose(111.9, "down") === 111, "dose rounding");
+  check(roundDose(2.41, "up") === 2.5 && roundDose(2.49, "down") === 2 && roundDose(57.2, "up") === 58 && roundDose(111.9, "down") === 108, "dose rounding");
+  check(doseStep(3) === 0.5 && doseStep(20) === 1 && doseStep(40) === 2 && doseStep(80) === 4 && doseStep(150) === 8 && doseStep(300) === 16,
+    "dose step grows with the dose, never under 0.5 fl oz");
+  {
+    const lad = doseLadder(9.5, 72);
+    const ok = lad[0] === 9.5 && lad.at(-1) === 72 && lad.every((v, i) => i === 0 || (v > lad[i - 1] && v - lad[i - 1] <= doseStep(v) + 1e-9));
+    check(ok && lad.includes(10) && lad.includes(40) && !lad.includes(41), `dose ladder steps by the dose step, got ${lad.join(",")}`);
+  }
 
   // Acid dosing: the dose range must land LSI where it says, scale with volume and acid strength.
   if (lsiAvailable() && dosingAvailable()) {
@@ -165,11 +216,11 @@ async function runSelfTests() {
       check(sug.min.lsi <= 0.005 && sug.min.lsi > -0.015, `low end should land LSI at about ${DOSE_LSI_START}, got ${sug.min.lsi}`);
       check(sug.max.lsi > -0.30 && sug.max.lsi < -0.27 && classify(round2(sug.max.lsi)) === STATUS.ACCEPTABLE,
         `high end should land LSI at about ${DOSE_LSI_FLOOR} (above −0.30), got ${sug.max.lsi}`);
-      // Small pool: sub-10 fl oz doses use 0.1 fl oz steps and stay on target.
+      // Small pool: doses under 10 fl oz use 0.5 fl oz steps and stay on target.
       const tiny = acidSuggestion({ ...dc, vol: 900 }, 8.1, 100, lsiAt(8.1, 100));
       check(tiny.minOz < 10 && !Number.isInteger(tiny.minOz * 1) || tiny.minOz < 10,
         `900 gal dose should be under 10 fl oz, got ${tiny.minOz}`);
-      check(tiny.min.lsi <= 0.005 && tiny.min.lsi > -0.05 && tiny.max.lsi > -0.30 && tiny.maxOz > tiny.minOz,
+      check(tiny.min.lsi <= 0.005 && tiny.min.lsi > -0.12 && tiny.max.lsi > -0.30 && tiny.maxOz > tiny.minOz && tiny.minOz % 0.5 === 0,
         `900 gal: rounded doses should stay near target, got ${tiny.minOz}→${tiny.min.lsi}, ${tiny.maxOz}→${tiny.max.lsi}`);
       // The rounded doses themselves must stay on target.
       const atOz = (oz) => afterDose(dc, 8.1, 100, oz).lsi;
@@ -203,14 +254,17 @@ async function runSelfTests() {
     const sl = $("dose-slider");
     if (sl && doseCtx) {
       const keep = sl.value;
+      const lad = doseCtx.ladder;
+      check(lad && lad[0] === doseCtx.sug.minOz && lad.at(-1) === doseCtx.sug.maxOz && Number(sl.max) === lad.length - 1,
+        "slider should step through the dose ladder");
       sl.value = sl.max;
       sl.dispatchEvent(new Event("input"));
       const shown = $("dose-future").textContent;
-      const after = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, Number(sl.max));
-      check($("dose-oz").textContent === fmtAcid(Number(sl.max)) && shown.includes(after.targetPh.toFixed(2)) && shown.includes(`${Math.round(after.taAfter)} ppm`),
+      const after = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, lad.at(-1));
+      check($("dose-oz").textContent === fmtAcid(lad.at(-1)) && shown.includes(after.targetPh.toFixed(2)) && shown.includes(`${Math.round(after.taAfter)} ppm`),
         "slider readout should show pH and TA after the chosen dose");
       check(round2(after.lsi) >= -0.29, "slider at max should keep LSI above −0.30");
-      const atMin = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, Number(sl.min));
+      const atMin = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, lad[0]);
       check(round2(atMin.lsi) <= 0, "slider at min should bring LSI to 0.00 or lower");
       sl.value = keep;
       sl.dispatchEvent(new Event("input"));
@@ -291,6 +345,66 @@ async function runSelfTests() {
   check((await decodeShare("j" + encodeURIComponent("[9,7.4,70]"))) === null, "unknown share version should be rejected");
   check(same2(sanitizePools([{ name: 5, values: { vol: "<b>", ch: "300" } }])[0].values,
     { ...newPool("").values, ch: "300" }), "sanitizePools should drop bad values");
+
+  // Reordering pool tabs.
+  {
+    const saved = JSON.stringify(getSettings(false));
+    applySettings({ pools: [newPool("A"), newPool("B"), newPool("C")].map(p => poolSnapshot(p, false)), active: 0 });
+    rebuildGrid(); renderPoolPanel(); update();
+    const names = () => [...$("pool-tabs").children].map(t => t.textContent).join("");
+    selectPool(2);
+    check(movePool(2, 0) && names() === "CAB" && activeTitle() === "C" && activeIdx === 0, "movePool should move the tab and keep it active");
+    check(!movePool(1, 1) && names() === "CAB", "moving a tab onto itself does nothing");
+    $("pool-tab-0").focus();
+    $("pool-tab-0").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+    check(names() === "ACB" && activeTitle() === "C" && document.activeElement === $("pool-tab-1"), "Shift+→ should move the focused tab right");
+
+    // Mouse drag: drag tab "A" (index 0) past the end.
+    const box = $("pool-tabs"), a = $("pool-tab-0"), r = a.getBoundingClientRect();
+    const y = r.top + r.height / 2, x0 = r.left + 5, x1 = box.getBoundingClientRect().right - TAB_EDGE_PX - 2;
+    const pe = (type, x, target = window) => target.dispatchEvent(new PointerEvent(type,
+      { pointerId: 7, pointerType: "mouse", button: 0, clientX: x, clientY: y, bubbles: true }));
+    pe("pointerdown", x0, a);
+    pe("pointermove", x0 + 20);
+    pe("pointermove", x1);
+    tabDragFrame(); // run one drag frame directly (headless rAF isn't reliable)
+    pe("pointerup", x1);
+    await new Promise(res => setTimeout(res, 80)); // let the post-drop click guard expire
+    check(names() === "CBA" && activeTitle() === "C", `dragging a tab should reorder pools (got ${names()})`);
+    check(pools.map(p => p.name).join("") === "CBA", "drag should reorder the pools array");
+
+    applySettings(JSON.parse(saved));
+    rebuildGrid(); renderPoolPanel(); update();
+  }
+
+  // Closing the legend: × warns first; hiding is saved locally, not shared.
+  {
+    $("legend-close").click();
+    check(!$("legend-confirm").hidden && /won't be shown again/.test($("legend-confirm").textContent), "× should show the won't-be-shown-again warning");
+    $("legend-keep").click();
+    check($("legend-confirm").hidden && !$("legend-card").hidden, "Cancel should keep the legend");
+    $("legend-close").click();
+    $("legend-hide").click();
+    check($("legend-card").hidden && getSettings(false).hideLegend === true && !("hideLegend" in getSettings(true)),
+      "Hide legend should hide it and save it locally only");
+    setLegendHidden(false);
+  }
+
+  // 10 ppm grid fills the card: the measured column count fits without scrolling,
+  // and one more column would not.
+  {
+    ({ cols: fitTaCols, cellPx: fitTaCellPx } = measureTaCols());
+    rebuildGrid(); update();
+    const sc = document.querySelector(".chart-scroll");
+    check(TA_LEVELS.length === fitTaCols && fitTaCols >= MIN_TA_COLS, `10 ppm: grid shows the fitted ${fitTaCols} columns`);
+    check(sc.scrollWidth <= sc.clientWidth, `10 ppm: ${fitTaCols} columns fit without scrolling (${sc.scrollWidth} > ${sc.clientWidth})`);
+    if (fitTaCols < 23) {
+      fitTaCols++; fitTaCellPx = 0; rebuildGrid(); update();
+      check(sc.scrollWidth > sc.clientWidth, `10 ppm: ${fitTaCols} columns should no longer fit`);
+    }
+    fitTaCols = fitSaved; fitTaCellPx = cellSaved;
+    rebuildGrid(); update();
+  }
 
   const msg = `Pool chart self-test: ${count - failed}/${count} passed`;
   failed ? console.error(msg) : console.info(msg);
