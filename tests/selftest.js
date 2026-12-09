@@ -127,7 +127,7 @@ async function runSelfTests() {
     check(TA_AXIS.step === 5 && TA_LEVELS.length === 7 && TA_LEVELS[1] - TA_LEVELS[0] === 5 &&
       TA_LEVELS[TA_LEVELS.length - 1] - TA_LEVELS[0] === TA_SPAN,
       `5 ppm steps: 7 columns 5 apart over the same ${TA_SPAN} ppm span, got ${TA_LEVELS}`);
-    const w5 = cellEls[0][0].getBoundingClientRect();
+    const w5 = ((cellEls.find((row) => row.every((e) => e.querySelector(".note").hidden)) || cellEls[0])[0]).getBoundingClientRect(); // a row with no dose notes
     check(cellEls[0].length === 7, "5 ppm steps: 7 columns rendered");
     check(document.documentElement.scrollWidth <= innerWidth, "5 ppm steps: the wide grid scrolls in its card, not the page");
     check(maxStart(TA_AXIS, gridCols()) === 230, "5 ppm steps: last window still 230–260");
@@ -140,7 +140,7 @@ async function runSelfTests() {
     setStep(10);
     check(TA_LEVELS.length === 4 && TA_AXIS.step === 10 && TA_LEVELS.every((t) => t % 10 === 0) && state.ta % 10 === 0,
       `back to 10 ppm: windows and selection should snap to 10s, got ${TA_LEVELS} / ${state.ta}`);
-    const w10 = cellEls[0][0].getBoundingClientRect();
+    const w10 = ((cellEls.find((row) => row.every((e) => e.querySelector(".note").hidden)) || cellEls[0])[0]).getBoundingClientRect(); // a row with no dose notes
     const ratio = w10.width / w5.width;
     check(ratio > 1.25 && ratio < 1.35 && Math.abs(w5.height - w10.height) < 1.5,
       `10 ppm cells should be ~30% wider than 5 ppm (same height), got ${w5.width.toFixed(1)}×${w5.height.toFixed(1)} vs ${w10.width.toFixed(1)}×${w10.height.toFixed(1)}`);
@@ -190,11 +190,11 @@ async function runSelfTests() {
   }
 
   // Acid amount formatting: fl oz under 1 gal, gallons from 1 gal; range ends round inward.
-  check(fmtDose({ minOz: 58, maxOz: 112 }) === "Add 58–112 fl oz", "fl oz range");
-  check(fmtDose({ minOz: 100, maxOz: 201 }) === "Add 100 fl oz–1.57 gal", `mixed range, got ${fmtDose({ minOz: 100, maxOz: 201 })}`);
-  check(fmtDose({ minOz: 130, maxOz: 300 }) === "Add 1.02–2.34 gal", `gallon range, got ${fmtDose({ minOz: 130, maxOz: 300 })}`);
-  check(fmtDose({ minOz: 128, maxOz: 256 }) === "Add 1.00–2.00 gal", "exact gallons");
-  check(fmtDose({ minOz: 130, maxOz: 131 }) === "Add 1.02 gal", `narrow gallon range collapses, got ${fmtDose({ minOz: 130, maxOz: 131 })}`);
+  check(fmtDose({ minAmt: 58, maxAmt: 112 }) === "Add 58–112 fl oz", "fl oz range");
+  check(fmtDose({ minAmt: 100, maxAmt: 201 }) === "Add 100 fl oz–1.57 gal", `mixed range, got ${fmtDose({ minAmt: 100, maxAmt: 201 })}`);
+  check(fmtDose({ minAmt: 130, maxAmt: 300 }) === "Add 1.02–2.34 gal", `gallon range, got ${fmtDose({ minAmt: 130, maxAmt: 300 })}`);
+  check(fmtDose({ minAmt: 128, maxAmt: 256 }) === "Add 1.00–2.00 gal", "exact gallons");
+  check(fmtDose({ minAmt: 130, maxAmt: 131 }) === "Add 1.02 gal", `narrow gallon range collapses, got ${fmtDose({ minAmt: 130, maxAmt: 131 })}`);
   check(fmtAcid(127) === "127 fl oz" && fmtAcid(150) === "1.17 gal" && fmtAcid(2.5) === "2.5 fl oz", "single amounts");
   check(roundDose(2.41, "up") === 2.5 && roundDose(2.49, "down") === 2 && roundDose(57.2, "up") === 58 && roundDose(111.9, "down") === 108, "dose rounding");
   check(doseStep(3) === 0.5 && doseStep(20) === 1 && doseStep(40) === 2 && doseStep(80) === 4 && doseStep(150) === 8 && doseStep(300) === 16,
@@ -211,65 +211,296 @@ async function runSelfTests() {
     const dc = { base: water, vol: 38000, acidPct: 31.45 };
     const lsiAt = (ph, ta) => computeLsi({ ...water, ph, ta }).si;
     const sug = acidSuggestion(dc, 8.1, 100, lsiAt(8.1, 100));
-    check(sug && sug.kind === "scale" && sug.minOz > 0 && sug.maxOz > sug.minOz, `scale cell should get a dose range, got ${JSON.stringify(sug && { k: sug.kind, a: sug.minOz, b: sug.maxOz })}`);
+    check(sug && sug.kind === "scale" && sug.minAmt > 0 && sug.maxAmt > sug.minAmt, `scale cell should get a dose range, got ${JSON.stringify(sug && { k: sug.kind, a: sug.minAmt, b: sug.maxAmt })}`);
     if (sug && sug.kind === "scale") {
       check(sug.min.lsi <= 0.005 && sug.min.lsi > -0.015, `low end should land LSI at about ${DOSE_LSI_START}, got ${sug.min.lsi}`);
       check(sug.max.lsi > -0.30 && sug.max.lsi < -0.27 && classify(round2(sug.max.lsi)) === STATUS.ACCEPTABLE,
         `high end should land LSI at about ${DOSE_LSI_FLOOR} (above −0.30), got ${sug.max.lsi}`);
       // Small pool: doses under 10 fl oz use 0.5 fl oz steps and stay on target.
       const tiny = acidSuggestion({ ...dc, vol: 900 }, 8.1, 100, lsiAt(8.1, 100));
-      check(tiny.minOz < 10 && !Number.isInteger(tiny.minOz * 1) || tiny.minOz < 10,
-        `900 gal dose should be under 10 fl oz, got ${tiny.minOz}`);
-      check(tiny.min.lsi <= 0.005 && tiny.min.lsi > -0.12 && tiny.max.lsi > -0.30 && tiny.maxOz > tiny.minOz && tiny.minOz % 0.5 === 0,
-        `900 gal: rounded doses should stay near target, got ${tiny.minOz}→${tiny.min.lsi}, ${tiny.maxOz}→${tiny.max.lsi}`);
+      check(tiny.minAmt < 10 && !Number.isInteger(tiny.minAmt * 1) || tiny.minAmt < 10,
+        `900 gal dose should be under 10 fl oz, got ${tiny.minAmt}`);
+      check(tiny.min.lsi <= 0.005 && tiny.min.lsi > -0.12 && tiny.max.lsi > -0.30 && tiny.maxAmt > tiny.minAmt && tiny.minAmt % 0.5 === 0,
+        `900 gal: rounded doses should stay near target, got ${tiny.minAmt}→${tiny.min.lsi}, ${tiny.maxAmt}→${tiny.max.lsi}`);
       // The rounded doses themselves must stay on target.
       const atOz = (oz) => afterDose(dc, 8.1, 100, oz).lsi;
       const mid = afterDose(dc, 8.1, 100, 80);
       check(Math.abs(mid.flOz - 80) < 0.01, `afterDose should hit the requested dose, got ${mid.flOz}`);
-      check(round2(atOz(sug.minOz)) <= DOSE_LSI_START, "rounded low-end dose should reach LSI 0.00");
-      check(atOz(sug.maxOz) > -0.30, "rounded high-end dose should keep LSI above −0.30");
+      check(round2(atOz(sug.minAmt)) <= DOSE_LSI_START, "rounded low-end dose should reach LSI 0.00");
+      check(atOz(sug.maxAmt) > -0.30, "rounded high-end dose should keep LSI above −0.30");
       check(sug.max.targetPh < sug.min.targetPh && sug.max.taAfter < sug.min.taAfter && sug.min.taAfter < 100,
         "more acid should mean lower pH and lower TA");
       const half = acidSuggestion({ ...dc, vol: 19000 }, 8.1, 100, lsiAt(8.1, 100));
       check(Math.abs(half.max.flOz * 2 - sug.max.flOz) < 0.01 * sug.max.flOz, "half the volume should need half the acid");
       const weak = acidSuggestion({ ...dc, acidPct: 14.5 }, 8.1, 100, lsiAt(8.1, 100));
-      check(weak.maxOz > sug.maxOz * 1.8, "weaker acid should need more volume");
+      check(weak.maxAmt > sug.maxAmt * 1.8, "weaker acid should need more volume");
     }
     const idl = acidSuggestion(dc, 7.8, 80, lsiAt(7.8, 80));
-    check(idl.kind === "ideal" && idl.minOz < idl.maxOz, "ideal cell: optional range, not needed");
+    check(idl.kind === "ideal" && idl.minAmt < idl.maxAmt, "ideal cell: optional range, not needed");
     const near = acidSuggestion(dc, 7.9, 90, lsiAt(7.9, 90)); // LSI 0.26
-    check(near.kind === "near" && near.minOz > 0, `cell at 0.26 should be "near", got ${near.kind}`);
-    // Grid shows a dose exactly on cells whose shown LSI is above DOSE_SHOW_ABOVE.
+    check(near.kind === "near" && near.minAmt > 0, `cell at 0.26 next to a purple cell should be "near", got ${near.kind}`);
+    check(touchesScale(dc.base, 7.9, 90) && !touchesScale(dc.base, 7.8, 80), "touchesScale: 7.9/90 shares a side with purple (8.0/90), 7.8/80 doesn't");
+    // 7.9/80 (0.19) only touches purple at a corner (8.0/90): no dose.
+    check(classify(round2(lsiAt(8.0, 90))) === STATUS.SCALE && classify(round2(lsiAt(8.0, 80))) !== STATUS.SCALE &&
+      classify(round2(lsiAt(7.9, 90))) !== STATUS.SCALE && !touchesScale(dc.base, 7.9, 80), "corner-only contact doesn't count");
+    // Grid: acid on cells that are, or share a side with, Scale forming; baking
+    // soda on cells that are, or share a side with, Corrosive. Recommended dose only.
     if (doseContext().base) {
+      const b = doseContext().base;
       PH_LEVELS.forEach((ph, r) => TA_LEVELS.forEach((ta, c) => {
         const el = cellEls[r][c];
         const shown = Number(el.querySelector(".val").textContent.replace("−", "-"));
         const hasDose = !el.querySelector(".note").hidden;
-        check(hasDose === (shown > DOSE_SHOW_ABOVE), `pH ${ph}/TA ${ta} (LSI ${shown}): dose shown = ${hasDose}`);
+        const wantAcid = shown > 0 && (classify(shown) === STATUS.SCALE || touchesStatus(b, ph, ta, STATUS.SCALE));
+        const settles = shown < 0 && round2(sodaAtCeiling(doseContext(), ph, ta, 0).lsi) >= 0; // pH ceiling would balance it
+        const raise = shown < 0 ? taRaiseSuggestion(doseContext(), ph, ta, computeLsi({ ...b, ph, ta }).si) : null;
+        const ashNow = sodaLeavesCorrosive(raise); // baking soda wouldn't lift it out of Corrosive now
+        const wantSoda = shown < 0 && (classify(shown) === STATUS.CORROSIVE || touchesStatus(b, ph, ta, STATUS.CORROSIVE)) && !settles && !ashNow;
+        const wantAsh = classify(shown) === STATUS.CORROSIVE && (settles || ashNow); // Corrosive, baking soda not called for / too slow
+        const want1 = wantAcid || wantSoda || wantAsh;
+        check(hasDose === want1, `pH ${ph}/TA ${ta} (LSI ${shown}): dose shown = ${hasDose}, want ${want1}`);
+        if (hasDose) {
+          const si = computeLsi({ ...b, ph, ta }).si;
+          const want = wantAcid ? `Add ${fmtAcid(acidSuggestion(doseContext(), ph, ta, si).minAmt)} acid`
+            : wantSoda ? `Add ${fmtCups(sodaSuggestion(doseContext(), ph, ta, si).minAmt)} baking soda`
+            : `Add ${fmtCups(ashSuggestion(doseContext(), ph, ta, si).minAmt)} soda ash`;
+          const txt = el.querySelector(".dose").textContent;
+          check(txt === want, `pH ${ph}/TA ${ta}: cell should show "${want}", got "${txt}"`);
+        }
       }));
     }
+
+    // Baking soda: 1.4 lb per 10,000 gal raises TA about 10 ppm.
+    check(Math.abs(sodaPpmPerLb(10000) * 1.4 - 10) < 0.05, `baking soda strength: 1.4 lb/10k gal → ${(sodaPpmPerLb(10000) * 1.4).toFixed(2)} ppm`);
+    check(fmtCups(0.125) === "⅛ cup" && fmtCups(0.75) === "¾ cup" && fmtCups(1) === "1 cup" && fmtCups(1.25) === "1¼ cups" && fmtCups(12) === "12 cups" && fmtCups(3.375) === "3⅜ cups",
+      `baking soda / soda ash amounts in cups, got ${[0.125, 0.75, 1, 1.25, 12, 3.375].map(fmtCups)}`);
+    check(fmtDose({ minAmt: 0.75, maxAmt: 4.5 }, cupAmount) === "Add ¾–4½ cups", `cup range, got ${fmtDose({ minAmt: 0.75, maxAmt: 4.5 }, cupAmount)}`);
+    check(Math.abs(sodaPpmPerCup(10000) - sodaPpmPerLb(10000) * 8.6 / 16) < 1e-9 && fmtWeight(1, SODA_LB_PER_CUP) === "9 oz" && fmtWeight(5, SODA_LB_PER_CUP) === "2.7 lb",
+      "cups ↔ weight (baking soda ~8.6 oz per cup)");
+    // Default water (CH 500): at pH 7.4 / TA 70 the pH ceiling (8.06) already
+    // brings LSI to about +0.26, so no baking soda — let pH rise.
+    {
+      const st = sodaSuggestion(dc, 7.4, 70, lsiAt(7.4, 70));
+      check(st && st.kind === "settles" && st.ceil.ceil > 8 && round2(st.ceil.lsi) >= 0, `CH 500: pH ceiling balances it, no baking soda (got ${st && st.kind})`);
+    }
+    // Softer water (CH 200): LSI at the ceiling stays negative, so baking soda is needed.
+    {
+      const soft = { ...dc, base: { ...dc.base, ch: 200 } };
+      const at = (ph, ta) => computeLsi({ ...soft.base, ph, ta }).si;
+      const soda = sodaSuggestion(soft, 7.4, 70, at(7.4, 70));
+      check(soda && soda.kind === "corrosive" && soda.minAmt > 0 && soda.maxAmt > soda.minAmt,
+        `CH 200 corrosive cell should get a baking soda range, got ${JSON.stringify(soda && { k: soda.kind, a: soda.minAmt, b: soda.maxAmt })}`);
+      if (soda && soda.ceilMin) {
+        check(round2(soda.ceilMin.lsi) >= 0 && soda.ceilMin.lsi < 0.05, `recommended baking soda brings LSI at the pH ceiling to 0.00, got ${soda.ceilMin.lsi}`);
+        const less = sodaAtCeiling(soft, 7.4, 70, soda.minAmt - doseStep(soda.minAmt, SODA_STEPS));
+        check(less.lsi < 0.0001, `one step less baking soda falls short of LSI 0.00 at the ceiling (${less.lsi})`);
+        check(round2(soda.ceilMax.lsi) <= SODA_LSI_CEIL && soda.ceilMax.lsi > 0.2, `most baking soda keeps LSI at the ceiling ≤ +0.29, got ${soda.ceilMax.lsi}`);
+        check(soda.ceilMin.ceil > 7.4 && soda.ceilMax.ceil >= soda.ceilMin.ceil, "pH ceiling recomputed with the raised TA");
+        check(soda.min.taAfter > 70 && soda.max.taAfter > soda.min.taAfter && soda.min.targetPh === 7.4 && soda.min.lsi < soda.ceilMin.lsi,
+          "baking soda raises TA; LSI now is below LSI at the ceiling");
+      }
+      check(sodaSuggestion(soft, 7.5, 70, at(7.5, 70)).kind === "near" || classify(round2(at(7.5, 70))) === STATUS.CORROSIVE, "beside a corrosive cell: near");
+    }
+    check(sodaSuggestion(dc, 7.8, 80, lsiAt(7.8, 80)).kind === "high", "positive LSI: no baking soda");
+
+    // Fresh water instead of baking soda for pools under 2,000 gal (fill water TA 220).
+    {
+      const small = { ...dc, vol: 1500, base: { ...dc.base, ch: 200 } };
+      check(useFreshWater(small) && !useFreshWater({ ...small, vol: 2000 }), "fresh water below 2,000 gal only");
+      check(freshTa(70, 0) === 70 && freshTa(70, 100) === 220 && Math.abs(freshTa(70, 20) - 100) < 1e-9, "fresh water mixes TA toward 220");
+      const at = (ph, ta) => computeLsi({ ...small.base, ph, ta }).si;
+      const fr = taRaiseSuggestion(small, 7.4, 70, at(7.4, 70));
+      check(fr && fr.kind === "corrosive" && Number.isInteger(fr.minAmt) && fr.minAmt > 0 && fr.maxAmt >= fr.minAmt && fr.maxAmt <= 100,
+        `small pool: fresh water percentage range, got ${JSON.stringify(fr && { k: fr.kind, a: fr.minAmt, b: fr.maxAmt })}`);
+      if (fr && fr.ceilMin) {
+        check(round2(fr.ceilMin.lsi) >= 0 && fr.ceilMin.lsi < 0.06, `recommended fresh water brings LSI at the pH ceiling to 0.00, got ${fr.ceilMin.lsi}`);
+        check(freshAtCeiling(small, 7.4, 70, fr.minAmt - 1).lsi < 0.0001, "one percent less falls short of 0.00 at the ceiling");
+        check(round2(fr.ceilMax.lsi) <= SODA_LSI_CEIL, "most fresh water keeps LSI at the ceiling ≤ +0.29");
+        check(Math.abs(fr.min.taAfter - freshTa(70, fr.minAmt)) < 1e-9, "fresh water TA after = mix");
+      }
+    }
+
+    // Liquid chlorine: never baking soda; soda ash for Corrosive water.
+    {
+      const softLiq = { ...dc, base: { ...dc.base, ch: 200 }, liquidCl: true };
+      check(taRaiseSuggestion({ ...softLiq, liquidCl: false }, 7.4, 70, computeLsi({ ...softLiq.base, ph: 7.4, ta: 70 }).si).kind === "corrosive",
+        "CH 200 without liquid chlorine: baking soda");
+    }
+
+    // Soda ash: Corrosive cell where the pH ceiling makes baking soda unnecessary (CH 500, pH 7.4 / TA 70).
+    {
+      const ash = ashSuggestion(dc, 7.4, 70, lsiAt(7.4, 70));
+      check(ash && ash.minAmt > 0 && ash.maxAmt > ash.minAmt, `corrosive cell should get a soda ash range, got ${JSON.stringify(ash && { a: ash.minAmt, b: ash.maxAmt })}`);
+      if (ash) {
+        check(classify(round2(ash.min.lsi)) !== STATUS.CORROSIVE && ash.min.lsi < -0.22, `recommended soda ash lifts LSI just out of Corrosive (−0.29), got ${ash.min.lsi}`);
+        const lessAsh = afterAshDose(dc, 7.4, 70, ash.minAmt - doseStep(ash.minAmt, SODA_STEPS));
+        check(lessAsh.lsi < -0.2949 + 0.0001, `one step less soda ash stays Corrosive (${lessAsh.lsi})`);
+        check(round2(ash.max.lsi) <= SODA_LSI_CEIL && ash.max.lsi > 0.2, `most soda ash stays below Scale forming, got ${ash.max.lsi}`);
+        check(ash.min.targetPh > 7.4 && ash.max.targetPh > ash.min.targetPh && ash.min.taAfter > 70 && ash.max.taAfter > ash.min.taAfter,
+          "soda ash raises pH and TA");
+        const inv = afterAshDose(dc, 7.4, 70, ash.min.amt);
+        check(Math.abs(inv.amt - ash.min.amt) < 0.01, "afterAshDose inverts the dose");
+        check(ash.ceilMin && ash.ceilMin.lsi > ash.ceil0.lsi, "soda ash raises LSI at the pH ceiling too (adds alkalinity)");
+      }
+      check(ashSuggestion(dc, 7.5, 70, lsiAt(7.5, 70)) === null, "soda ash only for Corrosive cells (7.5/70 is Acceptable)");
+    }
+
     check(acidSuggestion(dc, 7.4, 70, lsiAt(7.4, 70)).kind === "low", "corrosive cell: no acid");
 
     // Slider in the Selected cell panel (if the selected cell has a range).
+    const selKeep = { ph: state.ph, ta: state.ta };
+    onCellClick(8.1, 100); // a Scale forming cell, so the slider is shown
     const sl = $("dose-slider");
+    check(sl && doseCtx, "scale-forming cell should show the dose slider");
     if (sl && doseCtx) {
       const keep = sl.value;
       const lad = doseCtx.ladder;
-      check(lad && lad[0] === doseCtx.sug.minOz && lad.at(-1) === doseCtx.sug.maxOz && Number(sl.max) === lad.length - 1,
+      const mi = doseCtx.minIdx;
+      check(lad && lad[mi] === doseCtx.sug.minAmt && lad.at(-1) === doseCtx.sug.maxAmt && Number(sl.max) === lad.length - 1,
         "slider should step through the dose ladder");
+      check(mi > 0 && lad[0] < doseCtx.sug.minAmt && lad[0] >= doseCtx.sug.minAmt * DOSE_LOW_FRACTION - 1e-9 && lad.every((v, i) => !i || v > lad[i - 1]),
+        `slider should include doses below the minimum, from about a quarter of it (got ${lad[0]} for minimum ${doseCtx.sug.minAmt})`);
+      check(Number(sl.value) === mi, "slider starts at the minimum dose");
+      // "recommended …" label: ▲ at the tick; text centred under it but kept inside the panel.
+      {
+        const mark = document.querySelector(".dose-min-mark"), tri = mark.querySelector(".tri"), txt = mark.querySelector(".txt");
+        const inside = () => {
+          const b = mark.closest(".dose-pick").getBoundingClientRect(), r = txt.getBoundingClientRect();
+          return r.left >= b.left - 0.5 && r.right <= b.right + 0.5;
+        };
+        const keepLeft = tri.style.left;
+        const ok = ["0%", "100%", keepLeft].every((pos) => { tri.style.left = pos; placeMinMark(); return inside(); });
+        tri.style.left = keepLeft; placeMinMark();
+        const t = tri.getBoundingClientRect(), r = txt.getBoundingClientRect();
+        check(ok && Math.abs((r.left + r.right) / 2 - (t.left + t.right) / 2) < 1.5 || ok && (r.left <= t.left && r.right >= t.right),
+          "recommended label stays inside the panel at either end, centred under the ▲ when there's room");
+      }
+      sl.value = mi;
+      sl.dispatchEvent(new Event("input"));
+      check($("dose-danger").hidden && $("dose-low").hidden, "minimum dose: no warnings");
+      sl.value = 0;
+      sl.dispatchEvent(new Event("input"));
+      const atLow = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, lad[0]);
+      check(!$("dose-low").hidden && /more often/.test($("dose-low").textContent) && $("dose-danger").hidden && round2(atLow.lsi) > 0,
+        "below the minimum: more-frequent-dosing warning, LSI stays above 0");
       sl.value = sl.max;
       sl.dispatchEvent(new Event("input"));
+      check(Number(sl.max) === 0 || (!$("dose-danger").hidden && /Danger zone/.test($("dose-danger").textContent)),
+        "above the minimum dose: danger-zone warning shown");
       const shown = $("dose-future").textContent;
       const after = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, lad.at(-1));
       check($("dose-oz").textContent === fmtAcid(lad.at(-1)) && shown.includes(after.targetPh.toFixed(2)) && shown.includes(`${Math.round(after.taAfter)} ppm`),
         "slider readout should show pH and TA after the chosen dose");
       check(round2(after.lsi) >= -0.29, "slider at max should keep LSI above −0.30");
-      const atMin = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, lad[0]);
+      const atMin = afterDose(doseCtx.dc, doseCtx.ph, doseCtx.ta, lad[mi]);
       check(round2(atMin.lsi) <= 0, "slider at min should bring LSI to 0.00 or lower");
       sl.value = keep;
       sl.dispatchEvent(new Event("input"));
       doseChoice.clear();
     }
+    // Selected corrosive cell, default water: pH ceiling makes baking soda unnecessary → soda ash.
+    onCellClick(7.4, 70);
+    {
+      const sl3 = $("dose-slider");
+      check(sl3 && doseCtx && doseCtx.chem === CHEM.ash && /Soda ash/.test($("result").textContent) && /ceiling/.test($("result").textContent),
+        "CH 500 corrosive cell: soda ash advice and slider, mentions the pH ceiling");
+      if (sl3 && doseCtx) {
+        check(/LSI at pH ceiling/.test($("dose-future").textContent), "soda ash readout shows LSI at the pH ceiling");
+        sl3.value = sl3.max; sl3.dispatchEvent(new Event("input"));
+        check(!$("dose-danger").hidden && /soda ash/.test($("dose-danger").textContent), "soda ash above recommended: danger zone");
+        sl3.value = 0; sl3.dispatchEvent(new Event("input"));
+        check(!$("dose-low").hidden && /stays Corrosive/.test($("dose-low").textContent), "soda ash below recommended: stays-corrosive warning");
+        doseChoice.clear();
+      }
+    }
+    // Acceptable cell beside it, same water: no baking soda, no soda ash.
+    onCellClick(7.5, 70);
+    check(!$("dose-slider") && /No baking soda/.test($("result").textContent), "CH 500 acceptable cell: pH ceiling balances it, no dose");
+    // Softer water (CH 200). Corrosive pH 7.4 / TA 70: baking soda would still
+    // read Corrosive right after dosing, so soda ash instead.
+    const chKeep = activePool().values.ch;
+    activePool().values.ch = "200"; update();
+    onCellClick(7.4, 70);
+    check(doseCtx && doseCtx.chem === CHEM.ash && /wouldn't lift LSI out of Corrosive/.test($("result").textContent),
+      "CH 200 corrosive cell: baking soda too slow → soda ash, says why");
+    {
+      const raise = taRaiseSuggestion(doseContext(), 7.4, 70, computeLsi({ ...doseContext().base, ph: 7.4, ta: 70 }).si);
+      check(raise && classify(round2(raise.min.lsi)) === STATUS.CORROSIVE && sodaLeavesCorrosive(raise), "recommended baking soda leaves 7.4/70 Corrosive now");
+    }
+    // pH 7.9 / TA 70 (Acceptable, beside Corrosive 7.8/70): baking soda advice and slider.
+    onCellClick(7.9, 70);
+    {
+      const sl2 = $("dose-slider");
+      check(sl2 && doseCtx && doseCtx.chem === CHEM.soda && /Baking soda/.test($("result").textContent), "CH 200 corrosive cell: baking soda advice with a slider");
+      if (sl2 && doseCtx) {
+        const lad = doseCtx.ladder, mi = doseCtx.minIdx;
+        check(lad[mi] === doseCtx.sug.minAmt && mi > 0, "baking soda slider starts at the recommended dose, with smaller doses below");
+        check(/LSI at pH ceiling/.test($("dose-future").textContent), "baking soda readout shows LSI at the pH ceiling");
+        sl2.value = sl2.max; sl2.dispatchEvent(new Event("input"));
+        const top = sodaAtCeiling(doseCtx.dc, doseCtx.ph, doseCtx.ta, lad.at(-1));
+        check(!$("dose-danger").hidden && /Scale forming/.test($("dose-danger").textContent) && round2(top.lsi) <= SODA_LSI_CEIL,
+          "baking soda above recommended: danger zone, LSI at the ceiling stays ≤ +0.29");
+        sl2.value = 0; sl2.dispatchEvent(new Event("input"));
+        check(!$("dose-low").hidden && /baking soda again sooner/.test($("dose-low").textContent), "baking soda below recommended: add-again-sooner warning");
+        check($("dose-oz").textContent === fmtCups(lad[0]), "baking soda slider readout in oz/lb");
+        doseChoice.clear();
+      }
+    }
+    // Small pool: fresh water instead of baking soda, in the grid and the panel.
+    const volKeep = activePool().values.vol;
+    activePool().values.vol = "1500"; update();
+    onCellClick(7.9, 70);
+    {
+      const cell = cellEls[PH_LEVELS.indexOf(7.9)][TA_LEVELS.indexOf(70)];
+      check(/^Replace \d+% water$/.test(cell.querySelector(".dose").textContent), `small pool cell: "Replace N% water", got "${cell.querySelector(".dose").textContent}"`);
+      const sl4 = $("dose-slider");
+      check(sl4 && doseCtx && doseCtx.chem === CHEM.fresh && /Fresh water/.test($("result").textContent) && /220/.test($("result").textContent),
+        "small pool: fresh water advice (fill TA 220) with a slider");
+      if (sl4 && doseCtx) check(/%$/.test($("dose-oz").textContent), "fresh water slider reads in %");
+      check(!/baking soda/i.test(cell.textContent), "small pool: no baking soda in the grid");
+      doseChoice.clear();
+    }
+    // CYA guess (spas): the pH ceiling of a known CYA gives that CYA back.
+    {
+      const b = { ...poolBase().base, cya: 70 };
+      const c = phCeilingPort({ ...b, ph: 7.5, ta: 80 });
+      const g = c && cyaForCeiling(b, c, 80);
+      check(g && Math.abs(g.cya - 70) < 0.5, `CYA guess round-trip: ceiling ${c} at CYA 70 → ${g && g.cya}`);
+      check(cyaForCeiling(b, 9.5, 80).below, "CYA guess: pH above the no-CYA ceiling → about 0");
+      onCellClick(7.9, 80);
+      const d = $("cya-guess");
+      check(d && /chlorine feeder/.test(d.textContent) && /stops rising/.test(d.textContent), "spa: Guess CYA section with instructions");
+      const use = d && d.querySelector(".cya-use");
+      if (use) {
+        const want = use.dataset.cya, cyaKeep = activePool().values.cya;
+        use.click();
+        check(activePool().values.cya === want && $("pool-cya").value === want, `Use button sets CYA to ${want}`);
+        activePool().values.cya = cyaKeep; $("pool-cya").value = cyaKeep;
+      } else check(false, `spa: CYA estimate with a Use button, got "${d && d.textContent}"`);
+    }
+    activePool().values.vol = volKeep; update();
+    check(!$("cya-guess"), "no Guess CYA section above the spa size");
+    // Liquid chlorine (CH 200): Corrosive cells get soda ash, nothing gets baking soda.
+    activePool().values.cl = "1"; update();
+    onCellClick(7.4, 70);
+    {
+      const sl5 = $("dose-slider");
+      check(sl5 && doseCtx && doseCtx.chem === CHEM.ash && /liquid chlorine/.test($("result").textContent),
+        "liquid chlorine, corrosive cell: soda ash (explains liquid chlorine raises TA)");
+      const texts = cellEls.flat().map((e) => e.querySelector(".note").hidden ? "" : e.querySelector(".dose").textContent);
+      check(!texts.some((t) => /baking soda|water$/.test(t)) && texts.some((t) => /soda ash/.test(t)), "liquid chlorine: grid shows soda ash, never baking soda");
+      const nonCorrosiveDose = cellEls.flat().some((e) => {
+        const v = Number(e.querySelector(".val").textContent.replace("−", "-"));
+        return v < 0 && classify(v) !== STATUS.CORROSIVE && !e.querySelector(".note").hidden;
+      });
+      check(!nonCorrosiveDose, "liquid chlorine: no dose on negative cells that aren't Corrosive");
+      doseChoice.clear();
+    }
+    renderPoolPanel();
+    check($("pool-cl") && $("pool-cl").value === "1", "chlorine source select shows the pool's setting");
+    activePool().values.cl = "0";
+    activePool().values.ch = chKeep; update();
+    onCellClick(selKeep.ph, selKeep.ta);
   } else {
     check(false, "orenda_formula_literal.js has no orendaCalculateDosages()");
   }
@@ -346,6 +577,20 @@ async function runSelfTests() {
   check(same2(sanitizePools([{ name: 5, values: { vol: "<b>", ch: "300" } }])[0].values,
     { ...newPool("").values, ch: "300" }), "sanitizePools should drop bad values");
 
+  // Chlorine source: a pool setting, carried in share links after the range
+  // (so links made before it existed still decode, as "Other").
+  {
+    const liq = newPool("Liq"); liq.values.cl = "1"; liq.range = { phMin: 7.6, taMin: 90 };
+    const enc = encodeCompact({ active: 0, pools: [poolSnapshot(liq, true)] });
+    const dec = decodeCompact(enc);
+    check(dec && dec.pools[0].values.cl === "1" && dec.pools[0].range.phMin === 7.6 && dec.pools[0].range.taMin === 90,
+      `chlorine source round-trips in share links (${enc})`);
+    const old = decodeCompact("9~Old_20000_400____86_7.6_90");
+    check(old && old.pools[0].values.cl === "0" && old.pools[0].values.tempF === "86" && old.pools[0].range.taMin === 90,
+      "v9 links from before the chlorine setting: range intact, chlorine = Other");
+    check(encodeCompact({ active: 0, pools: [poolSnapshot(newPool("A"), true)] }) === "9~A", "default chlorine source adds nothing to links");
+  }
+
   // Reordering pool tabs.
   {
     const saved = JSON.stringify(getSettings(false));
@@ -387,6 +632,8 @@ async function runSelfTests() {
     $("legend-hide").click();
     check($("legend-card").hidden && getSettings(false).hideLegend === true && !("hideLegend" in getSettings(true)),
       "Hide legend should hide it and save it locally only");
+    check(legendShowFromSearch("?legend=show") && legendShowFromSearch("?x=1&legend=1") && !legendShowFromSearch("?legend=no") && !legendShowFromSearch(""),
+      "?legend=show URL toggle parsing");
     setLegendHidden(false);
   }
 
@@ -404,6 +651,50 @@ async function runSelfTests() {
     }
     fitTaCols = fitSaved; fitTaCellPx = cellSaved;
     rebuildGrid(); update();
+  }
+
+  // After fitting to the screen, the grid never scrolls sideways, at either TA step.
+  {
+    const keep = { step: TA_AXIS.step, f: [fitTaCols, fitTaCellPx, fitTaCols5, fitTaCellPx5], range: { ...state.range }, sel: [state.ph, state.ta] };
+    const sc = document.querySelector(".chart-scroll");
+    for (const step of [10, 5]) {
+      setTaStep(step); refitTaCols(); rebuildGrid(); update();
+      check(sc.scrollWidth <= sc.clientWidth && TA_LEVELS.length >= MIN_TA_COLS,
+        `${step} ppm: fitted grid (${TA_LEVELS.length} columns) has no sideways scroll (${sc.scrollWidth} > ${sc.clientWidth})`);
+    }
+    setTaStep(keep.step);
+    [fitTaCols, fitTaCellPx, fitTaCols5, fitTaCellPx5] = keep.f;
+    state.range = keep.range; [state.ph, state.ta] = keep.sel;
+    rebuildGrid(); update();
+  }
+
+  // QR code: module-for-module match with the qrcode npm package (byte mode, v4, level M, mask 5).
+  {
+    const ref = "fe5c663fc17850506ebcc12bb7557545dba77c9aec10ba9507faaaaafe01f3310082eada67721ffb8798cdf29a84a19f83ec62c4430b25a30e9f6cf73ba4bb6d11a51685c0dcccff98935ed65dc5f929e15dedecd341cc64022ed28ba8492d601f70bef66c29f8005ffe45ff96f2ead043fef1fba119efddd12306d6e86c4c7f04b4063cfecd62d10"; // qrcode npm, byte mode
+    const qr = qrEncode("https://example.com/pool/#s=9~My%20pool_15000", 5);
+    let bits = "";
+    for (let y = 0; y < qr.size; y++) for (let x = 0; x < qr.size; x++) bits += qr.dark(x, y) ? 1 : 0;
+    let hex = "";
+    for (let i = 0; i < bits.length; i += 4) hex += parseInt(bits.slice(i, i + 4).padEnd(4, "0"), 2).toString(16);
+    check(qr.version === 4 && qr.size === 33 && hex === ref, "QR encoder matches the reference library");
+    check(qrEncode("x".repeat(2400)) === null, "QR: too-long text returns null");
+    await onQr();
+    const r = $("share-qr").getBoundingClientRect();
+    check($("share-qr").open && $("share-qr-code").querySelector("svg path") && $("qr-btn").getAttribute("aria-expanded") === "true" &&
+      r.width >= document.documentElement.clientWidth - 1 && r.height >= document.documentElement.clientHeight - 1,
+      `QR button shows the code full-screen (open ${$("share-qr").open}, ${r.width}×${r.height} in ${innerWidth}×${innerHeight}, expanded ${$("qr-btn").getAttribute("aria-expanded")})`);
+    const svgW = $("share-qr-code").querySelector("svg").getBoundingClientRect().width;
+    check($("share-qr").scrollWidth <= $("share-qr").clientWidth && svgW > 300, `QR fills the screen without sideways scroll (svg ${Math.round(svgW)}px)`);
+    const before = $("share-qr-code").innerHTML;
+    activePool().values.tempF = "85"; update();
+    await new Promise((r) => setTimeout(r, 50));
+    check($("share-qr-code").innerHTML !== before, "QR code refreshes after an edit");
+    activePool().values.tempF = "80"; update();
+    $("qr-close").click();
+    check(!$("share-qr").open && $("qr-btn").getAttribute("aria-expanded") === "false", "✕ closes the QR code");
+    await onQr();
+    $("share-qr").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    check(!$("share-qr").open, "tapping outside the code closes it");
   }
 
   const msg = `Pool chart self-test: ${count - failed}/${count} passed`;

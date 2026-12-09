@@ -96,6 +96,25 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .share-status { font-size: .85rem; color: var(--muted); }
+  /* QR code: full-screen until closed; the code is always dark on white
+   * (scanners need the contrast), in both themes. */
+  dialog.share-qr {
+    position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+    margin: 0; border: 0; padding: env(safe-area-inset-top, 0px) 16px env(safe-area-inset-bottom, 0px);
+    background: var(--bg); color: var(--text);
+  }
+  dialog.share-qr[open] { display: flex; align-items: center; justify-content: center; }
+  dialog.share-qr::backdrop { background: var(--bg); }
+  .share-qr figure { margin: 0; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+  .share-qr svg { display: block; width: min(100%, 78vh, 640px); height: auto; background: #fff; border-radius: 8px; }
+  #share-qr-code { width: 100%; display: flex; justify-content: center; } /* gives the svg's % width a base */
+  .share-qr figcaption { max-width: 36rem; font-size: .95rem; color: var(--muted); }
+  .qr-close {
+    position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); right: 12px;
+    width: 2.75rem; height: 2.75rem; padding: 0; font: inherit; font-size: 1.4rem; line-height: 1;
+    color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 50%; cursor: pointer;
+  }
+  .qr-close:hover { background: var(--hover); }
   .share-status.err { color: var(--danger); }
 
   :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -104,10 +123,18 @@
     display: grid;
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     gap: 20px;
-    margin-top: 20px;
+    margin-top: 0; /* top cards butt against the pool bar's bottom border */
     align-items: start;
   }
-  @media (max-width: 780px) { .layout { grid-template-columns: minmax(0, 1fr); } } /* minmax: a wide grid scrolls inside its card instead of widening the page */
+  /* The first card in each column sits right under the tabs: no top border or
+   * rounded top corners, so it joins the line beneath the tabs. */
+  .layout > div > .card:first-child { border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+  @media (max-width: 780px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    /* One column: only the chart card is under the tabs; the right column's
+     * first card is further down and keeps its normal top. */
+    .layout > div + div > .card:first-child { border-top: 1px solid var(--border); border-radius: 10px; }
+  } /* minmax: a wide grid scrolls inside its card instead of widening the page */
 
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
   .card + .card { margin-top: 20px; }
@@ -225,7 +252,7 @@
   .res-warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 6px; padding: 8px 10px; font-size: .85rem; margin-top: 10px; }
   code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
   .hint.err { color: var(--danger); }
-  .lsi-grid input, .add-row input {
+  .lsi-grid input, .lsi-grid select, .add-row input {
     font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px;
     background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums;
   }
@@ -248,11 +275,30 @@
   .res-acid.none { background: var(--soft); color: var(--muted); }
   .res-acid .dose-detail { display: block; font-weight: 400; margin-top: 4px; }
   .res-acid .hint { display: block; font-weight: 400; }
+  .cya-guess { margin-top: 10px; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: .9rem; }
+  .cya-guess summary { cursor: pointer; font-weight: 600; }
+  .cya-guess ol { margin: 6px 0; padding-left: 1.3em; }
+  .cya-guess p { margin: 6px 0 2px; }
+  .cya-guess .cya-use { margin-left: 4px; }
   .dose-pick { margin-top: 14px; }
   .dose-row { display: flex; align-items: center; gap: 10px; }
   .dose-row input[type="range"] { flex: 1 1 auto; min-width: 0; margin: 0; accent-color: var(--note-text); cursor: pointer; }
   .dose-row output { flex: none; width: 5.2rem; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .dose-ends { display: flex; justify-content: space-between; margin: 2px calc(5.2rem + 10px) 10px 0; font-size: .75rem; color: var(--muted); }
+  .dose-ends { display: flex; justify-content: space-between; margin: 2px calc(5.2rem + 10px) 0 0; font-size: .75rem; color: var(--muted); }
+  /* "▲ recommended" under the slider's tick: its left is the minimum's position along the track. */
+  /* ▲ at the recommended tick; its label on the line below, centred under the
+   * ▲ but kept inside the panel (placeMinMark() shifts it in near the ends). */
+  .dose-min-mark { position: relative; height: 2.1rem; margin: 0 calc(5.2rem + 10px + 8px) 8px 8px; font-size: .75rem; color: var(--text); }
+  .dose-min-mark .tri { position: absolute; top: 0; transform: translateX(-50%); line-height: 1; }
+  .dose-min-mark .txt { position: absolute; top: .95rem; white-space: nowrap; font-weight: 600; }
+  .dose-low {
+    margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; font-size: .85rem;
+    background: var(--warn-bg); color: var(--warn-text);
+  }
+  .dose-danger {
+    margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; font-size: .85rem;
+    background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border);
+  }
   .dose-future dd .from { color: var(--muted); font-weight: 400; font-size: .8rem; margin-left: 4px; }
   .lsi-chip { display: inline-block; padding: 1px 7px; border-radius: 4px; }
   .res-error { background: var(--danger-bg); color: var(--danger); border-radius: 6px; padding: 10px 12px; font-size: .9rem; }
@@ -326,7 +372,7 @@
         </div>
         <ul class="legend" id="legend"></ul>
         <div class="legend-confirm" id="legend-confirm" role="alert" hidden>
-          <p>Hide the legend? <strong>It won't be shown again</strong> in this browser.</p>
+          <p>Hide the legend? It won't be shown again in this browser.</p>
           <div class="legend-confirm-actions">
             <button type="button" class="plain danger" id="legend-hide">Hide legend</button>
             <button type="button" class="plain" id="legend-keep">Cancel</button>
@@ -343,7 +389,7 @@
 
     <section class="card" id="pool" aria-labelledby="pool-h">
       <h2 id="pool-h">Pool data</h2>
-      <p class="lsi-intro">Volume sets the acid doses (31.45% muriatic acid). The water test sets the LSI values in the grid;
+      <p class="lsi-intro">Volume sets the acid (31.45% muriatic), baking soda and soda ash doses (pools under 2,000 gal get a fresh water change instead of baking soda). The water test sets the LSI values in the grid;
         pH and TA come from the grid.</p>
       <div role="tabpanel" id="pool-panel">
         <div class="lsi-grid" id="pool-fields"></div>
@@ -357,9 +403,17 @@
 
   <div class="page-actions no-print">
     <button type="button" class="plain" id="share-btn">Share link</button>
+    <button type="button" class="plain" id="qr-btn" aria-expanded="false" aria-controls="share-qr">QR code</button>
     <input type="text" id="share-url" readonly aria-label="Shareable link" hidden>
     <span class="share-status" id="share-status" aria-live="polite"></span>
   </div>
+  <dialog class="share-qr no-print" id="share-qr" aria-label="QR code for the share link">
+    <button type="button" class="qr-close" id="qr-close" aria-label="Close QR code">✕</button>
+    <figure>
+      <div id="share-qr-code"></div>
+      <figcaption>Scan to open these pools on another device.</figcaption>
+    </figure>
+  </dialog>
 </div>
 
 <!-- Orenda LSI formula: defines orendaCalculateLSI() as a global. -->
@@ -379,12 +433,14 @@ const PH_AXIS = { name: "pH", min: 6.8, max: 8.6, step: 0.1, dec: 1, unit: "" };
 const TA_AXIS = { name: "TA", min: 40,  max: 260, step: 10,  dec: 0, unit: " ppm" }; // step: 10, or 5 (setTaStep)
 const GRID_ROWS = 8; // pH levels shown
 const TA_SPAN = 30;  // ppm of TA shown at 5 ppm steps (7 columns)
-// TA levels shown: 7 at 5 ppm steps; at 10 ppm steps, as many as fit the
-// chart card without scrolling (fitTaCols, re-measured on resize), at least 4.
+// TA levels shown: as many as fit the chart card without sideways scrolling
+// (re-measured on resize), at least 4 — at 10 ppm steps up to the whole axis,
+// at 5 ppm steps up to 7 (TA_SPAN). If even 4 don't fit, cells shrink to fit.
 const MIN_TA_COLS = 4;
-let fitTaCols = MIN_TA_COLS;
-let fitTaCellPx = 0; // >0: cell width squeezed so MIN_TA_COLS still fit (very narrow screens)
-const gridCols = () => TA_AXIS.step === 5 ? Math.round(TA_SPAN / 5) + 1 : fitTaCols;
+const MAX_COLS_5 = Math.round(TA_SPAN / 5) + 1;
+let fitTaCols = MIN_TA_COLS, fitTaCellPx = 0;  // 10 ppm: columns; >0 = squeezed cell width
+let fitTaCols5 = MAX_COLS_5, fitTaCellPx5 = 0; // 5 ppm: the same
+const gridCols = () => TA_AXIS.step === 5 ? fitTaCols5 : fitTaCols;
 const DEFAULT_RANGE = { phMin: 7.4, phMax: 8.1, taMin: 70, taMax: 100 };
 
 // Snap v onto the axis' step grid, clamped to the axis bounds. Rounding via
@@ -409,9 +465,22 @@ let TA_LEVELS = axisLevels(TA_AXIS, DEFAULT_RANGE.taMin, DEFAULT_RANGE.taMax);
 // which displays as −0.29 (Acceptable).
 const DOSE_LSI_START = 0.00;
 const DOSE_LSI_FLOOR = -0.29;
-// Cells whose (rounded) LSI is above this get a recommended acid dose:
-// Scale forming, or close to it.
-const DOSE_SHOW_ABOVE = 0.25;
+// Cells that get a recommended dose: acid for Scale forming cells and cells
+// sharing a side with one; baking soda for Corrosive cells and cells sharing a
+// side with one (on the full chart, not just the visible window).
+
+/* True if a side neighbour of (ph, ta) — one step up/down in pH or
+ * left/right in TA; corners don't count — has `status` for this water. */
+const touchesScale = (base, ph, ta) => touchesStatus(base, ph, ta, STATUS.SCALE);
+function touchesStatus(base, ph, ta, status) {
+  for (const [dp, dt] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const nph = Number((ph + dp * PH_AXIS.step).toFixed(PH_AXIS.dec)), nta = ta + dt * TA_AXIS.step;
+    if (nph < PH_AXIS.min - 1e-9 || nph > PH_AXIS.max + 1e-9 || nta < TA_AXIS.min || nta > TA_AXIS.max) continue;
+    const r = computeLsi({ ...base, ph: nph, ta: nta });
+    if (r && classify(round2(r.si)) === status) return true;
+  }
+  return false;
+}
 
 /* =====================================================================
  * 2. STATUS CLASSIFICATION — mirrors the spreadsheet's conditional
@@ -482,8 +551,9 @@ function acidAmount(oz) {
   return { text: (oz / OZ_PER_GAL).toFixed(2), unit: "gal" };
 }
 function fmtAcid(oz) { const a = acidAmount(oz); return `${a.text} ${a.unit}`; }
-function fmtDose(d) {
-  const a = acidAmount(d.minOz), b = acidAmount(d.maxOz);
+function fmtDose(d, amount = acidAmount) {
+  const a = amount(d.minAmt), b = amount(d.maxAmt);
+  if (a.unit.startsWith("cup") && b.unit.startsWith("cup")) a.unit = b.unit; // "¾–4½ cups"
   if (a.unit !== b.unit) return `Add ${a.text} ${a.unit}–${b.text} ${b.unit}`;
   return a.text === b.text ? `Add ${a.text} ${a.unit}` : `Add ${a.text}–${b.text} ${a.unit}`;
 }
@@ -506,7 +576,13 @@ const POOL_FIELDS = [
   { key: "borate", label: "Borate",              unit: "ppm", value: 0,    step: 1,   scale: true, hidden: true }, // no input; kept in saved/shared data
   { key: "salt",   label: "TDS / salt",          unit: "ppm", value: 3000, step: 100, scale: true },
   { key: "tempF",  label: "Water temperature",   unit: "°F",  value: 80,   step: 1 },
+  // A choice, stored as "0"/"1" like the numbers (keeps saved/shared data numeric;
+  // last in the list so older share links still decode). Liquid chlorine raises
+  // TA gradually, so Corrosive water gets soda ash instead of baking soda.
+  { key: "cl",     label: "Chlorine source", value: 0, lsi: false,
+    options: [["0", "tabs"], ["1", "liquid"]] },
 ];
+const usesLiquidChlorine = (p = activePool()) => p.values.cl === "1";
 /* Arrow-key / spinner step for a field at value v: about 5% of v, rounded
  * down to a 1/2/5 × 10^n step, never below the field's own step. */
 function stepFor(f, v) {
@@ -585,6 +661,72 @@ function phCeilingPort({ ph, ta, ch, cya, borate, salt, tempF }) {
 
 const fmtCeiling = (v) => (Number.isFinite(v) ? v.toFixed(2) : "—");
 
+/* CYA GUESS (spas). CYA's share of TA lowers the pH ceiling, so once pH has
+ * stopped rising (aerated, chlorine feeder off), the pH it topped out at and
+ * the TA give the CYA: the level whose ceiling equals that pH. The ceiling
+ * falls steadily as CYA rises, so a bisection finds it.
+ * → { cya } (ppm), { below: true } (pH is above even the 0 ppm ceiling),
+ *   { above: true } (pH is below the CYA_GUESS_MAX ceiling), or null. */
+const CYA_GUESS_MAX = 400;
+function cyaForCeiling(base, ph, ta) {
+  const ceil = (cya) => phCeilingPort({ ...base, ph, ta, cya });
+  const c0 = ceil(0);
+  if (c0 == null) return null;
+  if (ph >= c0) return { below: true };
+  const cMax = ceil(CYA_GUESS_MAX);
+  if (cMax != null && ph <= cMax) return { above: true };
+  let lo = 0, hi = CYA_GUESS_MAX;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2, c = ceil(mid);
+    if (c != null && c > ph) lo = mid; else hi = mid;
+  }
+  return { cya: (lo + hi) / 2 };
+}
+const isSpa = (vol = poolVolume()) => vol > 0 && vol < FRESH_MAX_GAL;
+const CYA_GUESS_HALF = 0.05; // half a grid step: pH test readings are about this rough
+const roundCya = (v) => Math.round(v / 5) * 5;
+
+let cyaGuessOpen = false; // keep the section open across re-renders
+function cyaGuessHtml(base, ph, ta) {
+  if (!isSpa()) return "";
+  const at = `pH ${fmtPh(ph)}, TA ${ta}`;
+  const g = cyaForCeiling(base, ph, ta);
+  let out;
+  if (!g) out = `Couldn't calculate a CYA level at ${at}.`;
+  else if (g.below) out = `At ${at}, pH is at or above the ceiling even with no CYA, so CYA is about 0 ppm (or pH, TA or the other readings are off).`;
+  else if (g.above) out = `At ${at}, CYA would be over ${CYA_GUESS_MAX} ppm. Check that pH had really stopped rising, then drain and refill some water.`;
+  else {
+    const est = roundCya(g.cya);
+    // pH readings are only good to about ±0.05, so show where that puts CYA.
+    const lim = (p) => { const r = cyaForCeiling(base, p, ta); return !r ? null : r.below ? 0 : r.above ? CYA_GUESS_MAX : roundCya(r.cya); };
+    const lo = lim(ph + CYA_GUESS_HALF), hi = lim(ph - CYA_GUESS_HALF);
+    const range = lo != null && hi != null && lo !== hi ? ` <span class="dose-detail">pH off by ${CYA_GUESS_HALF} puts it anywhere from ${lo} to ${hi}${hi >= CYA_GUESS_MAX ? "+" : ""} ppm.</span>` : "";
+    out = `If pH has topped out at ${at}, CYA is about <strong>${est} ppm</strong>.${range}` +
+      ` <button type="button" class="cya-use" data-cya="${est}">Use ${est} ppm</button>`;
+  }
+  return `<details class="cya-guess" id="cya-guess"${cyaGuessOpen ? " open" : ""}>
+      <summary>Guess CYA</summary>
+      <ol>
+        <li>Turn off the chlorine feeder.</li>
+        <li>Run the jets or air blower often for a few hours, until pH stops rising.</li>
+        <li>Test pH and TA, then select that cell in the chart.</li>
+      </ol>
+      <p id="cya-guess-out">${out}</p>
+    </details>`;
+}
+function wireCyaGuess() {
+  const d = $("cya-guess");
+  if (!d) return;
+  d.addEventListener("toggle", () => { cyaGuessOpen = d.open; });
+  const b = d.querySelector(".cya-use");
+  if (b) b.addEventListener("click", () => {
+    activePool().values.cya = b.dataset.cya;
+    const input = $("pool-cya");
+    if (input) { input.value = b.dataset.cya; setStep(input, POOL_FIELDS.find((f) => f.key === "cya")); }
+    update();
+  });
+}
+
 /* =====================================================================
  * 4b. ACID DOSING — orendaCalculateDosages() from orenda_formula_literal.js
  *     (mode 1 = muriatic acid). Its `doseGallons` output is actually fluid
@@ -646,18 +788,18 @@ function afterDose(dc, ph, ta, oz) {
  * rounds up, high end down. */
 const DOSE_STEPS = [0.5, 1, 2, 4, 8, 16, 32, 64];
 const DOSE_STEP_FRACTION = 0.06;
-function doseStep(oz) {
-  let st = DOSE_STEPS[0];
-  for (const s of DOSE_STEPS) if (s <= oz * DOSE_STEP_FRACTION) st = s;
+function doseStep(oz, steps = DOSE_STEPS) {
+  let st = steps[0];
+  for (const s of steps) if (s <= oz * DOSE_STEP_FRACTION) st = s;
   return st;
 }
 
 /* Every dose the slider offers from lo to hi (both already rounded),
  * stepping by doseStep() of the current value. */
-function doseLadder(lo, hi) {
+function doseLadder(lo, hi, steps = DOSE_STEPS) {
   const out = [lo];
   for (let v = lo; ;) {
-    const st = doseStep(v);
+    const st = doseStep(v, steps);
     v = (Math.floor(v / st + 1e-9) + 1) * st;
     if (v >= hi - 1e-9) break;
     out.push(v);
@@ -665,18 +807,18 @@ function doseLadder(lo, hi) {
   if (hi > lo) out.push(hi);
   return out;
 }
-function roundDose(oz, dir) {
-  const st = doseStep(oz);
+function roundDose(oz, dir, steps = DOSE_STEPS) {
+  const st = doseStep(oz, steps);
   const v = dir === "up" ? Math.ceil(oz / st - 1e-9) * st : Math.floor(oz / st + 1e-9) * st;
-  return Number(v.toFixed(2));
+  return Number(v.toFixed(3));
 }
 
 /* Acid suggestion for one cell, given its current LSI:
- *   { kind: "scale" | "near" | "ideal", minOz, maxOz, min, max }
- *       minOz: least acid that brings LSI to 0.00 (DOSE_LSI_START)
- *       maxOz: most acid that keeps LSI above −0.30 (shows as −0.29)
- *       "scale" = Scale forming; "near" = above DOSE_SHOW_ABOVE (both get a
- *       recommended dose); "ideal" = optional
+ *   { kind: "scale" | "near" | "ideal", minAmt, maxAmt, min, max }
+ *       minAmt: least acid that brings LSI to 0.00 (DOSE_LSI_START)
+ *       maxAmt: most acid that keeps LSI above −0.30 (shows as −0.29)
+ *       "scale" = Scale forming; "near" = touching a Scale forming cell
+ *       (both get a recommended dose); "ideal" = optional
  *   { kind: "low" } — LSI already 0.00 or lower: acid only lowers it further
  *   null            — couldn't calculate
  * The 0.0049 offsets make the rounded LSI read exactly 0.00 / −0.29; the
@@ -687,13 +829,271 @@ function acidSuggestion(dc, ph, ta, lsi) {
   const min = acidToReach(dc, ph, ta, DOSE_LSI_START + 0.0049);
   const max = acidToReach(dc, ph, ta, DOSE_LSI_FLOOR - 0.0049);
   if (!min || !max) return null;
-  const minOz = roundDose(min.flOz, "up");
-  const maxOz = Math.max(minOz, roundDose(max.flOz, "down"));
-  const kind = classify(r) === STATUS.SCALE ? "scale" : r > DOSE_SHOW_ABOVE ? "near" : "ideal";
+  const minAmt = roundDose(min.flOz, "up");
+  const maxAmt = Math.max(minAmt, roundDose(max.flOz, "down"));
+  const kind = classify(r) === STATUS.SCALE ? "scale" : touchesScale(dc.base, ph, ta) ? "near" : "ideal";
   // Report where the ROUNDED doses actually land, not the exact targets.
-  const atMin = afterDose(dc, ph, ta, minOz), atMax = afterDose(dc, ph, ta, maxOz);
-  return { kind, minOz, maxOz, min: atMin || min, max: atMax || max };
+  const atMin = afterDose(dc, ph, ta, minAmt), atMax = afterDose(dc, ph, ta, maxAmt);
+  return { kind, minAmt, maxAmt, min: atMin || min, max: atMax || max };
 }
+
+/* =====================================================================
+ * 4c. BAKING SODA — sodium bicarbonate raises total alkalinity: each ppm of
+ *     TA (as CaCO3) takes 84.007 / 50.043 = 1.679 mg/L (the familiar
+ *     1.4 lb per 10,000 gal for +10 ppm). pH is held where it is: baking soda
+ *     nudges pH up only slightly (toward ~8.3), which this leaves out, so the
+ *     real LSI after a dose lands a little higher than shown.
+ * ===================================================================== */
+const SODA_MG_PER_PPM = 84.007 / 50.043;
+const L_PER_GAL = 3.785411784, MG_PER_LB = 453592.37;
+const SODA_LSI_CEIL = 0.29;                          // highest LSI before Scale forming
+// Baking soda and soda ash are dosed in cups. Approximate weights per level
+// cup (they vary with how packed the powder is): baking soda ~8.6 oz;
+// soda ash ~8.5 oz (dense granular "pH up").
+const SODA_LB_PER_CUP = 8.6 / 16;
+const ASH_LB_PER_CUP = 8.5 / 16;
+const SODA_STEPS = [0.125, 0.25, 0.5, 1, 2, 4, 8];   // cups (⅛ cup and up)
+const sodaPpmPerLb = (vol) => MG_PER_LB / (vol * L_PER_GAL) / SODA_MG_PER_PPM;
+const sodaPpmPerCup = (vol) => sodaPpmPerLb(vol) * SODA_LB_PER_CUP;
+
+/* Water after adding `lb` of baking soda: { amt, targetPh, taAfter, lsi, carbAlk } or null. */
+function afterSoda(dc, ph, ta, lb) {
+  const taAfter = ta + (lb > 0 ? lb * sodaPpmPerCup(dc.vol) : 0); // lb here = cups
+  const r = computeLsi({ ...dc.base, ph, ta: taAfter });
+  return r ? { amt: lb, targetPh: ph, taAfter, lsi: r.si, carbAlk: r.carbonateAlkPpm } : null;
+}
+
+/* Least baking soda that brings LSI up to `targetLsi` (bisect on TA). */
+function sodaToReach(dc, ph, ta, targetLsi) {
+  let lo = ta, hi = ta + 2000;
+  const top = computeLsi({ ...dc.base, ph, ta: hi });
+  if (!top || top.si < targetLsi) return null;
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    const r = computeLsi({ ...dc.base, ph, ta: mid });
+    if (!r || r.si < targetLsi) lo = mid; else hi = mid;
+  }
+  return afterSoda(dc, ph, ta, (hi - ta) / sodaPpmPerCup(dc.vol));
+}
+
+/* pH drifts up to its ceiling over time, and raising TA raises the ceiling.
+ * After `lb` of baking soda: { ceil, lsi } = the new pH ceiling and the LSI
+ * once pH has risen to it (or stays at `ph` if that is already higher), or null. */
+function sodaAtCeiling(dc, ph, ta, lb) {
+  return taAtCeiling(dc, ph, ta + (lb > 0 ? lb * sodaPpmPerCup(dc.vol) : 0)); // lb here = cups
+}
+/* pH ceiling for water at TA `taAfter`, and the LSI once pH has risen to it
+ * (or stays at `ph` if that is already higher): { ceil, lsi } or null. */
+function taAtCeiling(dc, ph, taAfter) {
+  const c = phCeilingPort({ ...dc.base, ph, ta: taAfter });
+  if (!Number.isFinite(c)) return null;
+  const r = computeLsi({ ...dc.base, ph: Math.max(c, ph), ta: taAfter });
+  return r ? { ceil: c, lsi: r.si } : null;
+}
+
+/* Fresh water instead of baking soda for small pools (under FRESH_MAX_GAL):
+ * replacing pct% of the water with fill water at FRESH_TA ppm moves TA to
+ * (1 − f)·TA + f·FRESH_TA. Only TA is modelled; the fill water's calcium,
+ * CYA and TDS aren't known, so those are treated as unchanged. */
+const FRESH_MAX_GAL = 2000;
+const FRESH_TA = 220;
+const FRESH_STEPS = [1, 2, 5]; // % of the water
+const freshTa = (ta, pct) => ta + (pct > 0 ? pct / 100 * (FRESH_TA - ta) : 0);
+const useFreshWater = (dc) => dc.vol < FRESH_MAX_GAL;
+function afterFresh(dc, ph, ta, pct) {
+  const taAfter = freshTa(ta, pct);
+  const r = computeLsi({ ...dc.base, ph, ta: taAfter });
+  return r ? { amt: pct, targetPh: ph, taAfter, lsi: r.si, carbAlk: r.carbonateAlkPpm } : null;
+}
+const freshAtCeiling = (dc, ph, ta, pct) => taAtCeiling(dc, ph, freshTa(ta, pct));
+
+/* Ways to raise TA, for raiseSuggestion(): amount → TA, its steps and search bound. */
+const sodaRaiser = (dc) => ({ taAfter: (ta, cups) => ta + (cups > 0 ? cups * sodaPpmPerCup(dc.vol) : 0),
+  after: afterSoda, steps: SODA_STEPS, top: 500 / sodaPpmPerCup(dc.vol), cap: Infinity });
+const FRESH_RAISER = { taAfter: freshTa, after: afterFresh, steps: FRESH_STEPS, top: 100, cap: 100 };
+
+/* Baking soda (or, for small pools, fresh water) suggestion for one cell.
+ * pH drifts up to its ceiling, so the targets are the LSI once pH has risen
+ * there (with the ceiling recomputed for the raised TA), not the LSI at
+ * today's pH:
+ *   { kind: "corrosive" | "near" | "optional", minAmt, maxAmt, min, max, ceilMin, ceilMax }
+ *       minAmt: least that brings LSI at the pH ceiling up to 0.00 (recommended)
+ *       maxAmt: most that keeps LSI at the pH ceiling at +0.29 or lower
+ *       min/max: the water right after those doses (pH not yet risen)
+ *       "corrosive" = Corrosive now; "near" = beside a Corrosive cell; "optional" = otherwise
+ *   { kind: "settles", ceil } — LSI at the pH ceiling is already 0.00 or higher
+ *       without a dose: let pH rise instead (ceil = { ceil, lsi })
+ *   { kind: "short" }  — even the most (100% fresh water) can't get there
+ *   { kind: "high" }   — LSI already 0.00 or higher now
+ *   null               — couldn't calculate */
+function raiseSuggestion(dc, ph, ta, lsi, rz) {
+  const r = round2(lsi);
+  if (r >= 0) return { kind: "high" };
+  const atCeil = (v) => taAtCeiling(dc, ph, rz.taAfter(ta, v));
+  const c0 = atCeil(0);
+  if (!c0) return null;
+  if (round2(c0.lsi) >= 0) return { kind: "settles", ceil: c0 };
+  // Search bound, halved until the formula can still produce a ceiling there
+  // (it fails at extreme TA).
+  let top = rz.top;
+  while (top > rz.steps[0] && !atCeil(top)) top /= 2;
+  // Least amount with LSI at the ceiling ≥ target (it rises with TA): bisect.
+  const reach = (target) => {
+    const t = atCeil(top);
+    if (!t || t.lsi < target) return null;
+    let lo = 0, hi = top;
+    for (let i = 0; i < 50; i++) {
+      const mid = (lo + hi) / 2, c = atCeil(mid);
+      if (!c || c.lsi < target) lo = mid; else hi = mid;
+    }
+    return hi;
+  };
+  const minV = reach(0.0001);
+  if (minV == null) return { kind: "short" };
+  const maxV = reach(SODA_LSI_CEIL + 0.0049) ?? top; // can't overshoot: the whole range is usable
+  const minAmt = Math.min(roundDose(minV, "up", rz.steps), rz.cap);
+  const maxAmt = Math.min(Math.max(minAmt, roundDose(maxV, "down", rz.steps)), rz.cap);
+  const kind = classify(r) === STATUS.CORROSIVE ? "corrosive"
+    : touchesStatus(dc.base, ph, ta, STATUS.CORROSIVE) ? "near" : "optional";
+  return { kind, minAmt, maxAmt, min: rz.after(dc, ph, ta, minAmt), max: rz.after(dc, ph, ta, maxAmt),
+    ceilMin: atCeil(minAmt), ceilMax: atCeil(maxAmt) };
+}
+const sodaSuggestion = (dc, ph, ta, lsi) => raiseSuggestion(dc, ph, ta, lsi, sodaRaiser(dc));
+const freshSuggestion = (dc, ph, ta, lsi) => raiseSuggestion(dc, ph, ta, lsi, FRESH_RAISER);
+/* Baking soda, or fresh water for small pools. */
+const taRaiseSuggestion = (dc, ph, ta, lsi) => (useFreshWater(dc) ? freshSuggestion : sodaSuggestion)(dc, ph, ta, lsi);
+/* True if the recommended baking soda (or fresh water) would still leave LSI
+ * Corrosive right after dosing (it only gets there once pH drifts up): then
+ * soda ash is recommended instead, which lifts LSI out of Corrosive now. */
+const sodaLeavesCorrosive = (sug) => !!(sug && sug.min && (sug.kind === "corrosive" || sug.kind === "near") &&
+  classify(round2(sug.min.lsi)) === STATUS.CORROSIVE);
+
+/* =====================================================================
+ * 4d. SODA ASH — orendaCalculateDosages() raising branch (target pH above
+ *     current): sodium carbonate, dose in ounces by weight (doseOunces). It
+ *     doses 1 mol Na2CO3 per equivalent of pH-raising charge; each mol adds
+ *     2 eq of alkalinity, so TA rises by 2 × that charge. Used when water is
+ *     Corrosive but baking soda isn't called for (the pH ceiling would
+ *     balance it): soda ash gets pH there now instead of waiting.
+ * ===================================================================== */
+
+/* Water after adding soda ash to raise pH from `ph` to `targetPh`:
+ * { amt (lb), targetPh, taAfter, lsi, carbAlk } or null. */
+function afterAsh(dc, ph, ta, targetPh) {
+  const b = dc.base;
+  const d = orendaCalculateDosages(ACID_MODE_MURIATIC, dc.vol / 1000, ph, targetPh, b.tempF, ta,
+    b.ch, b.cya, b.salt, b.borate, dc.acidPct);
+  if (!d || d.aborted || d.lowering || !Number.isFinite(d.doseOunces)) return null;
+  const taAfter = ta + 2 * Math.abs(d.deltaEqPerL) * PPM_PER_EQ_L;
+  const r = computeLsi({ ...b, ph: targetPh, ta: taAfter });
+  return r ? { amt: d.doseOunces / 16 / ASH_LB_PER_CUP, targetPh, taAfter, lsi: r.si, carbAlk: r.carbonateAlkPpm } : null;
+}
+
+/* Least soda ash that brings LSI up to `targetLsi` (bisect on target pH). */
+function ashToReach(dc, ph, ta, targetLsi) {
+  let lo = ph, hi = Math.min(ph + 2, 10);
+  const top = afterAsh(dc, ph, ta, hi);
+  if (!top || top.lsi < targetLsi) return null;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2, m = afterAsh(dc, ph, ta, mid);
+    if (!m || m.lsi < targetLsi) lo = mid; else hi = mid;
+  }
+  return afterAsh(dc, ph, ta, hi);
+}
+
+/* Water after adding `lb` of soda ash (inverse of afterAsh). */
+function afterAshDose(dc, ph, ta, lb) {
+  if (!(lb > 0)) {
+    const r = computeLsi({ ...dc.base, ph, ta });
+    return r ? { amt: 0, targetPh: ph, taAfter: ta, lsi: r.si, carbAlk: r.carbonateAlkPpm } : null;
+  }
+  let lo = ph, hi = Math.min(ph + 2, 10);
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2, m = afterAsh(dc, ph, ta, mid);
+    if (!m) { hi = mid; continue; }
+    if (m.amt < lb) lo = mid; else hi = mid;
+  }
+  return afterAsh(dc, ph, ta, (lo + hi) / 2);
+}
+
+/* LSI once pH settles at its ceiling after `lb` of soda ash (TA raised). */
+function ashAtCeiling(dc, ph, ta, lb) {
+  const a = afterAshDose(dc, ph, ta, lb);
+  if (!a) return null;
+  const c = phCeilingPort({ ...dc.base, ph, ta: a.taAfter });
+  if (!Number.isFinite(c)) return null;
+  const r = computeLsi({ ...dc.base, ph: c, ta: a.taAfter });
+  return r ? { ceil: c, lsi: r.si } : null;
+}
+
+const ASH_LSI_START = -0.29; // recommended soda ash: just out of Corrosive
+
+/* Soda ash suggestion for a Corrosive cell where baking soda isn't called for:
+ *   { kind: "ash", minAmt, maxAmt, min, max, ceilMin, ceilMax, ceil0 } (lb)
+ *       minAmt: least that lifts LSI now just out of Corrosive, to −0.29
+ *               (recommended): pH keeps drifting up toward its ceiling and
+ *               LSI rises with it, so no need to push further
+ *       maxAmt: most that keeps LSI now at +0.29 or lower
+ *       ceil*:  LSI once pH drifts on up to its ceiling (TA raised by the dose)
+ *   null — not Corrosive, or couldn't calculate */
+function ashSuggestion(dc, ph, ta, lsi) {
+  if (classify(round2(lsi)) !== STATUS.CORROSIVE) return null;
+  const min = ashToReach(dc, ph, ta, ASH_LSI_START - 0.0049), max = ashToReach(dc, ph, ta, SODA_LSI_CEIL + 0.0049);
+  if (!min || !max) return null;
+  const minAmt = roundDose(min.amt, "up", SODA_STEPS);
+  const maxAmt = Math.max(minAmt, roundDose(max.amt, "down", SODA_STEPS));
+  return { kind: "ash", minAmt, maxAmt,
+    min: afterAshDose(dc, ph, ta, minAmt) || min, max: afterAshDose(dc, ph, ta, maxAmt) || max,
+    ceilMin: ashAtCeiling(dc, ph, ta, minAmt), ceilMax: ashAtCeiling(dc, ph, ta, maxAmt), ceil0: ashAtCeiling(dc, ph, ta, 0) };
+}
+
+
+
+/* Cups with eighths as fractions: 0.125 → "⅛ cup", 1.25 → "1¼ cups". */
+const EIGHTHS = ["", "⅛", "¼", "⅜", "½", "⅝", "¾", "⅞"];
+function cupAmount(c) {
+  let whole = Math.floor(c + 1e-9), e = Math.round((c - whole) * 8);
+  if (e === 8) { whole++; e = 0; }
+  const text = (whole ? String(whole) : "") + EIGHTHS[e] || "0";
+  return { text, unit: c > 1 + 1e-9 ? "cups" : "cup" };
+}
+function fmtCups(c) { const a = cupAmount(c); return `${a.text} ${a.unit}`; }
+/* Approximate weight of `cups` at `lbPerCup`: oz under 1 lb, else lb. */
+function fmtWeight(cups, lbPerCup) {
+  const lb = cups * lbPerCup;
+  return lb < 1 ? `${Math.round(lb * 16)} oz` : `${Number(lb.toFixed(1))} lb`;
+}
+
+/* What the slider and readouts need for each product. */
+const CHEM = {
+  acid: {
+    key: "acid", steps: DOSE_STEPS, fmt: fmtAcid, amount: acidAmount, after: (dc, ph, ta, v) => afterDose(dc, ph, ta, v),
+    lowText: "LSI won't come all the way down to 0.00, and pH will drift back up sooner, so you'll need to add acid more often.",
+    lowShort: "you'll need to add acid more often",
+    dangerText: "Imprecise measurements (pool volume, test readings, measuring the acid) could push LSI past the safe range into Corrosive.",
+  },
+  soda: {
+    key: "soda", steps: SODA_STEPS, fmt: fmtCups, amount: cupAmount, after: afterSoda, lbPerCup: SODA_LB_PER_CUP,
+    lowText: "Even once pH has drifted up to its ceiling, LSI won't reach 0.00, so the water stays a little aggressive and you'll need to add baking soda again sooner.",
+    lowShort: "you'll need to add baking soda again sooner",
+    dangerText: "Imprecise measurements (pool volume, test readings, weighing the baking soda) could push LSI into Scale forming once pH drifts up to its ceiling.",
+    ceilingAt: (dc, ph, ta, v) => sodaAtCeiling(dc, ph, ta, v),
+  },
+  fresh: {
+    key: "fresh", steps: FRESH_STEPS, fmt: (p) => `${p}%`, amount: (p) => ({ text: String(p), unit: "%" }), after: afterFresh,
+    lowText: "Even once pH has drifted up to its ceiling, LSI won't reach 0.00, so the water stays a little aggressive and you'll need to replace water again sooner.",
+    lowShort: "you'll need to replace water again sooner",
+    dangerText: "Imprecise measurements (pool volume, test readings, how much you drain) could push LSI into Scale forming once pH drifts up to its ceiling.",
+    ceilingAt: (dc, ph, ta, v) => freshAtCeiling(dc, ph, ta, v),
+  },
+  ash: {
+    key: "ash", steps: SODA_STEPS, fmt: fmtCups, amount: cupAmount, after: (dc, ph, ta, v) => afterAshDose(dc, ph, ta, v), lbPerCup: ASH_LB_PER_CUP,
+    lowText: "LSI stays in Corrosive for now; the water stays Corrosive until pH drifts the rest of the way up.",
+    lowShort: "the water stays Corrosive until pH drifts up",
+    dangerText: "Imprecise measurements (pool volume, test readings, weighing the soda ash) could push LSI into Scale forming.",
+    ceilingAt: (dc, ph, ta, v) => ashAtCeiling(dc, ph, ta, v),
+  },
+};
 
 /* Everything dosing needs for the active pool, or { reason } if unavailable. */
 function doseContext() {
@@ -702,7 +1102,7 @@ function doseContext() {
   if (!dosingAvailable()) return { reason: "The formula script has no dosing calculator." };
   const vol = poolVolume();
   if (!vol) return { reason: "Enter a pool volume above 0." };
-  return { base, vol, acidPct: ACID_STRENGTH_PCT };
+  return { base, vol, acidPct: ACID_STRENGTH_PCT, liquidCl: usesLiquidChlorine() };
 }
 
 /* LSI inputs of a pool → { inputs, bad } where bad lists invalid field defs. */
@@ -752,8 +1152,11 @@ function renderChart() {
   // (CSS --cols) and .chart-scroll scrolls sideways if it doesn't fit.
   table.style.setProperty("--cols", TA_LEVELS.length);
   table.classList.toggle("wide", TA_AXIS.step === 10); // 10 ppm: wider cells
+  // Squeezed cells (screens too narrow for MIN_TA_COLS at full size).
+  table.style.removeProperty("--cell-w10");
+  table.style.removeProperty("--cell-w");
   if (TA_AXIS.step === 10 && fitTaCellPx) table.style.setProperty("--cell-w10", `${fitTaCellPx}px`);
-  else table.style.removeProperty("--cell-w10");
+  if (TA_AXIS.step === 5 && fitTaCellPx5) table.style.setProperty("--cell-w", `${fitTaCellPx5}px`);
 
   const caption = document.createElement("caption");
   caption.className = "sr-only"; // screen readers only
@@ -837,32 +1240,32 @@ const nearestLevel = (levels, x) => levels.reduce((a, b) => (Math.abs(b - x) < M
 /* Rebuild the grid for the current window. */
 /* How many TA columns fit the chart card without sideways scrolling,
  * from the CSS sizes: table = corner + n·cell + (n + 2)·spacing. */
-function measureTaCols() {
+function measureTaCols(step = TA_AXIS.step) {
   const card = $("chart-card");
-  if (!card || !card.clientWidth) return { cols: fitTaCols, cellPx: fitTaCellPx };
+  if (!card || !card.clientWidth) return step === 5 ? { cols: fitTaCols5, cellPx: fitTaCellPx5 } : { cols: fitTaCols, cellPx: fitTaCellPx };
   const cs = getComputedStyle(card), root = getComputedStyle(document.documentElement);
   const rem = parseFloat(root.fontSize) || 16;
   const len = (v) => { v = v.trim(); return v.endsWith("rem") ? parseFloat(v) * rem : parseFloat(v); };
-  const cell = len(root.getPropertyValue("--cell-w10")), corner = len(root.getPropertyValue("--corner-w"));
+  const cell = len(root.getPropertyValue(step === 5 ? "--cell-w" : "--cell-w10")), corner = len(root.getPropertyValue("--corner-w"));
   const sp = len(root.getPropertyValue("--sp"));
   const phCol = card.querySelector(".ph-range-col");
   const avail = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
     - (phCol ? phCol.offsetWidth : 0) - 6 /* .grid-row gap */ - 8 /* .chart-scroll padding */;
   const n = Math.floor((avail - corner - 2 * sp + 0.5) / (cell + sp));
-  const total = Math.round((TA_AXIS.max - TA_AXIS.min) / 10) + 1;
+  const total = step === 5 ? MAX_COLS_5 : Math.round((TA_AXIS.max - TA_AXIS.min) / 10) + 1;
   const cols = Math.max(MIN_TA_COLS, Math.min(n, total));
   // Too narrow for even MIN_TA_COLS at full width: shrink cells to fit.
   const squeeze = n < MIN_TA_COLS ? Math.floor((avail - corner - (cols + 2) * sp) / cols * 10) / 10 : 0;
   return { cols, cellPx: squeeze };
 }
 
-/* Re-measure; true if the 10 ppm column count or cell squeeze changed. */
+/* Re-measure both steps; true if the current step's columns or squeeze changed. */
 function refitTaCols() {
-  const { cols, cellPx } = measureTaCols();
-  if (cols === fitTaCols && cellPx === fitTaCellPx) return false;
-  fitTaCols = cols;
-  fitTaCellPx = cellPx;
-  return true;
+  const before = TA_AXIS.step === 5 ? [fitTaCols5, fitTaCellPx5] : [fitTaCols, fitTaCellPx];
+  ({ cols: fitTaCols, cellPx: fitTaCellPx } = measureTaCols(10));
+  ({ cols: fitTaCols5, cellPx: fitTaCellPx5 } = measureTaCols(5));
+  const after = TA_AXIS.step === 5 ? [fitTaCols5, fitTaCellPx5] : [fitTaCols, fitTaCellPx];
+  return before[0] !== after[0] || before[1] !== after[1];
 }
 
 function rebuildGrid() {
@@ -923,7 +1326,7 @@ function updateGrid() {
   calcNote.hidden = !!base;
   calcNote.textContent = base ? "" : `LSI values unavailable. ${reason}`;
   doseNote.hidden = !base || !!dc.base;
-  doseNote.textContent = base && !dc.base ? `Acid doses unavailable. ${dc.reason}` : "";
+  doseNote.textContent = base && !dc.base ? `Doses unavailable. ${dc.reason}` : "";
 
   PH_LEVELS.forEach((ph, r) => TA_LEVELS.forEach((ta, c) => {
     const el = cellEls[r][c];
@@ -938,9 +1341,23 @@ function updateGrid() {
       el.style.color = st.textColor;
       el.classList.remove("na");
       label += `LSI ${fmtIndex(si)}, ${st.status}`;
-      if (dc.base && si > DOSE_SHOW_ABOVE) {
+      if (dc.base && si > 0 && (st === STATUS.SCALE || touchesStatus(dc.base, ph, ta, STATUS.SCALE))) {
         const sug = acidSuggestion(dc, ph, ta, res.si);
-        if (sug && sug.kind !== "low") dose = { minOz: sug.minOz, maxOz: sug.maxOz };
+        if (sug && (sug.kind === "scale" || sug.kind === "near")) dose = { chem: CHEM.acid, amt: sug.minAmt };
+      } else if (dc.base && dc.liquidCl && st === STATUS.CORROSIVE) {
+        // Liquid chlorine raises TA gradually: no baking soda, soda ash for Corrosive water.
+        const ash = ashSuggestion(dc, ph, ta, res.si);
+        if (ash) dose = { chem: CHEM.ash, amt: ash.minAmt };
+      } else if (dc.base && !dc.liquidCl && si < 0 && (st === STATUS.CORROSIVE || touchesStatus(dc.base, ph, ta, STATUS.CORROSIVE))) {
+        const sug = taRaiseSuggestion(dc, ph, ta, res.si);
+        const ashNow = sodaLeavesCorrosive(sug) && ashSuggestion(dc, ph, ta, res.si);
+        if (ashNow) dose = { chem: CHEM.ash, amt: ashNow.minAmt }; // baking soda wouldn't lift it out of Corrosive now
+        else if (sug && (sug.kind === "corrosive" || sug.kind === "near")) dose = { chem: useFreshWater(dc) ? CHEM.fresh : CHEM.soda, amt: sug.minAmt };
+        else if (sug && sug.kind === "settles" && st === STATUS.CORROSIVE) {
+          // Corrosive, but the pH ceiling would balance it: soda ash raises pH now.
+          const ash = ashSuggestion(dc, ph, ta, res.si);
+          if (ash) dose = { chem: CHEM.ash, amt: ash.minAmt };
+        }
       }
     } else {
       el.querySelector(".val").textContent = "—";
@@ -952,8 +1369,15 @@ function updateGrid() {
     const note = el.querySelector(".note");
     note.hidden = !dose;
     if (dose) {
-      el.querySelector(".dose").textContent = `${fmtDose(dose)} acid`;
-      label += `. Acid: ${fmtDose(dose)} of muriatic acid`;
+      // Cells show only the recommended dose; the full range is in the Selected cell panel.
+      const what = { acid: "acid", soda: "baking soda", ash: "soda ash" }[dose.chem.key];
+      if (dose.chem === CHEM.fresh) {
+        el.querySelector(".dose").textContent = `Replace ${dose.amt}% water`;
+        label += `. Fresh water: recommended replacing ${dose.amt}% of the water`;
+      } else {
+        el.querySelector(".dose").textContent = `Add ${dose.chem.fmt(dose.amt)} ${what}`;
+        label += dose.chem === CHEM.acid ? `. Acid: recommended ${fmtAcid(dose.amt)} of muriatic acid` : `. ${what[0].toUpperCase() + what.slice(1)}: recommended ${dose.chem.fmt(dose.amt)}`;
+      }
     }
     el.title = label;
     el.setAttribute("aria-label", label);
@@ -972,6 +1396,10 @@ function showLegendConfirm(show) {
   $("legend-confirm").hidden = !show;
   $("legend-close").setAttribute("aria-expanded", String(show));
   if (show) $("legend-keep").focus();
+}
+/* URL toggle: ?legend=show (or 1 / on / true) → true. */
+function legendShowFromSearch(search) {
+  return ["show", "1", "on", "true"].includes((new URLSearchParams(search).get("legend") || "").toLowerCase());
 }
 function initLegendClose() {
   $("legend-close").addEventListener("click", () => showLegendConfirm($("legend-confirm").hidden));
@@ -1064,7 +1492,7 @@ function updateSelected() {
 
   const si = round2(res.si);
   const st = classify(si);
-  const acidHtml = acidAdviceHtml(ph, ta, res.si);
+  const acidHtml = doseAdviceHtml(ph, ta, res.si);
   const saltNote = base.salt === 0
     ? `<div class="res-warn">Salt/TDS of 0 uses a different branch of the formula that hasn't been checked against real readings. Enter your TDS if you know it.</div>`
     : "";
@@ -1087,20 +1515,110 @@ function updateSelected() {
       <dd id="ph-ceiling">${fmtCeiling(phCeilingPort({ ...base, ph, ta }))}</dd>
     </dl>
     ${acidHtml}
+    ${cyaGuessHtml(base, ph, ta)}
     ${saltNote}`;
   wireDoseSlider();
+  wireCyaGuess();
 }
 
 /* Acid advice for the selected cell (dose range plus where it lands), followed
  * by a dose slider whenever there is a range. Sets doseCtx for the slider. */
-let doseCtx = null;              // { dc, ph, ta, sug } for the slider, or null
-const doseChoice = new Map();    // "pool|pH|TA" → chosen fl oz (this session only)
+let doseCtx = null;              // { chem, dc, ph, ta, sug } for the slider, or null
+const doseChoice = new Map();    // "chem|pool|pH|TA" → chosen amount (this session only)
+const noneHtml = (t) => `<div class="res-acid none">${t}</div>`;
 
-function acidAdviceHtml(ph, ta, lsi) {
+/* Acid above LSI 0.00, baking soda below it. */
+function doseAdviceHtml(ph, ta, lsi) {
   doseCtx = null;
-  const none = (t) => `<div class="res-acid none">${t}</div>`;
   const dc = doseContext();
-  if (!dc.base) return none(`Acid dose unavailable. ${dc.reason}`);
+  if (!dc.base) return noneHtml(`Doses unavailable. ${dc.reason}`);
+  const r = round2(lsi);
+  if (r > 0) return acidAdviceHtml(dc, ph, ta, lsi);
+  if (r < 0) return sodaAdviceHtml(dc, ph, ta, lsi);
+  return noneHtml("No dose needed: LSI is 0.00, right at balance.");
+}
+
+function sodaAdviceHtml(dc, ph, ta, lsi) {
+  if (dc.liquidCl) {
+    // Liquid chlorine raises TA gradually: never baking soda (or fresh water);
+    // soda ash for Corrosive water, otherwise nothing.
+    const why = "This pool uses liquid chlorine, which raises TA gradually on its own, so no baking soda.";
+    if (classify(round2(lsi)) === STATUS.CORROSIVE) {
+      const html = ashAdviceHtml(dc, ph, ta, lsi, taAtCeiling(dc, ph, ta), why);
+      if (html) return html;
+    }
+    return noneHtml(`No dose needed: LSI is ${classify(round2(lsi)).status.toLowerCase()}. ${why}`);
+  }
+  const fresh = useFreshWater(dc);
+  const name = fresh ? "fresh water" : "baking soda";
+  const sug = taRaiseSuggestion(dc, ph, ta, lsi);
+  if (!sug || sug.kind === "high") return noneHtml(`Couldn't calculate a ${name} amount for this cell.`);
+  if (sug.kind === "settles" && classify(round2(lsi)) === STATUS.CORROSIVE) {
+    const html = ashAdviceHtml(dc, ph, ta, lsi, sug.ceil);
+    if (html) return html;
+  }
+  if (sug.kind === "settles") {
+    const c = sug.ceil, l = round2(c.lsi), st = classify(l);
+    return noneHtml(`No ${name}: pH drifts up to its ceiling of ${c.ceil.toFixed(2)}, where LSI will be ` +
+      `${fmtIndex(l)} (${st.status}) without it.` +
+      (st === STATUS.SCALE ? ` Raising TA would push that further into Scale forming.` : ` Raising TA would only push it higher.`) +
+      ` <span class="dose-detail">Let pH rise toward the ceiling instead (aeration speeds it up); LSI rises with it.</span>`);
+  }
+  if (sug.kind === "short") {
+    return noneHtml(`Replacing water can't raise TA enough: even all fresh water (TA ${FRESH_TA} ppm) leaves LSI below 0.00 at the pH ceiling.`);
+  }
+  if (sodaLeavesCorrosive(sug)) {
+    const html = ashAdviceHtml(dc, ph, ta, lsi, sug.ceilMin,
+      `${fresh ? "A fresh water change" : "Baking soda"} wouldn't lift LSI out of Corrosive right away ` +
+      `(${fmtIndex(round2(sug.min.lsi))} after the amount needed, until pH drifts up), so soda ash instead.`);
+    if (html) return html;
+  }
+  const chem = fresh ? CHEM.fresh : CHEM.soda;
+  doseCtx = { chem, dc, ph, ta, sug };
+  const lands = (x, c) => `TA ≈ ${Math.round(x.taAfter)} ppm, pH ceiling ${c.ceil.toFixed(2)}`;
+  const amt = chem.fmt;
+  const range = fresh ? `Replace ${sug.minAmt === sug.maxAmt ? `${sug.minAmt}%` : `${sug.minAmt}–${sug.maxAmt}%`} of the water with fresh water`
+    : `${fmtDose(sug, cupAmount)} (≈ ${fmtWeight(sug.minAmt, SODA_LB_PER_CUP)}–${fmtWeight(sug.maxAmt, SODA_LB_PER_CUP)})`;
+  const what = fresh ? `(fill water TA ${FRESH_TA} ppm)` : `of baking soda for ${fmtGal(dc.vol)} gal`;
+  const smallNote = fresh ? ` In a pool this small (under ${fmtGal(FRESH_MAX_GAL)} gal), replacing water is easier than dosing baking soda.` : "";
+  const detail = `pH drifts up to its ceiling, so these amounts are set by the LSI once it gets there: ` +
+    `${amt(sug.minAmt)} brings it to ${fmtIndex(round2(sug.ceilMin.lsi))} (${lands(sug.min, sug.ceilMin)}); ` +
+    `${amt(sug.maxAmt)} to ${fmtIndex(round2(sug.ceilMax.lsi))}` +
+    (round2(sug.ceilMax.lsi) >= SODA_LSI_CEIL ? `, the most before Scale forming` : "") + ` (${lands(sug.max, sug.ceilMax)}). ` +
+    `Until pH rises, LSI reads ${fmtIndex(round2(sug.min.lsi))} after the recommended amount.` +
+    (fresh ? ` Only the fill water's TA is counted; its calcium, CYA and TDS also mix in.` : "");
+  if (sug.kind === "optional") {
+    return noneHtml(`No ${name} needed: LSI is acceptable. To raise it anyway, ${range[0].toLowerCase() + range.slice(1)} ${what}. ` +
+      `<span class="dose-detail">${detail}</span>`) + doseSliderHtml(chem, sug);
+  }
+  const why = sug.kind === "near" ? " It's beside a Corrosive cell, so a small drop in pH or TA would tip it over." : "";
+  return `<div class="res-acid has"><span class="badge">${fresh ? "Fresh water" : "Baking soda"}</span> ${range} ${what}.${why}${smallNote}
+    <span class="dose-detail">${detail}</span> </div>` + doseSliderHtml(chem, sug);
+}
+
+/* Soda ash for a Corrosive cell where baking soda isn't called for (c0 =
+ * the pH ceiling and LSI there without any dose). Null if no dose. */
+function ashAdviceHtml(dc, ph, ta, lsi, c0, why) {
+  const sug = ashSuggestion(dc, ph, ta, lsi);
+  if (!sug) return null;
+  doseCtx = { chem: CHEM.ash, dc, ph, ta, sug };
+  const lands = (x) => `pH ≈ ${x.targetPh.toFixed(2)}, TA ≈ ${Math.round(x.taAfter)} ppm`;
+  const range = `${fmtDose(sug, cupAmount)} (≈ ${fmtWeight(sug.minAmt, ASH_LB_PER_CUP)}–${fmtWeight(sug.maxAmt, ASH_LB_PER_CUP)})`;
+  const cm = sug.ceilMin;
+  const ceilNote = cm ? ` As pH keeps drifting up to its ceiling (${cm.ceil.toFixed(2)} after the recommended dose), LSI will reach ` +
+    `${fmtIndex(round2(cm.lsi))} (${classify(round2(cm.lsi)).status})` +
+    (classify(round2(cm.lsi)) === STATUS.SCALE ? `: watch for it, and add acid when it gets there.` : `.`) : "";
+  const detail = `${fmtCups(sug.minAmt)} lifts LSI just out of Corrosive, to ${fmtIndex(round2(sug.min.lsi))} (${lands(sug.min)}); ` +
+    `pH keeps drifting up after that and LSI rises with it, so there's no need to push further now. ` +
+    `${fmtCups(sug.maxAmt)} to ${fmtIndex(round2(sug.max.lsi))}, the highest before Scale forming (${lands(sug.max)}).` + ceilNote;
+  return `<div class="res-acid has"><span class="badge">Soda ash</span> ${range} of soda ash for ${fmtGal(dc.vol)} gal. ` +
+    (why ? `${why} ` : `Baking soda isn't called for: pH drifts up to its ceiling of ${c0.ceil.toFixed(2)}, where LSI will be ${fmtIndex(round2(c0.lsi))} on its own. `) +
+    `Soda ash raises pH now instead of waiting.
+    <span class="dose-detail">${detail}</span> </div>` + doseSliderHtml(CHEM.ash, sug);
+}
+
+function acidAdviceHtml(dc, ph, ta, lsi) {
+  const none = noneHtml;
   const sug = acidSuggestion(dc, ph, ta, lsi);
   if (!sug) return none("Couldn't calculate an acid dose for this cell.");
   const lands = (x) => `pH ≈ ${x.targetPh.toFixed(2)}, TA ≈ ${Math.round(x.taAfter)} ppm`;
@@ -1108,31 +1626,63 @@ function acidAdviceHtml(ph, ta, lsi) {
   if (sug.kind === "low") {
     return none("No acid: LSI is already 0.00 or lower, and acid would lower it further.");
   }
-  doseCtx = { dc, ph, ta, sug };
-  const detail = `${fmtAcid(sug.minOz)} brings LSI to ${fmtIndex(round2(sug.min.lsi))} (${lands(sug.min)}); ` +
-    `${fmtAcid(sug.maxOz)} to ${fmtIndex(round2(sug.max.lsi))}, the lowest before Corrosive (${lands(sug.max)}).`;
+  doseCtx = { chem: CHEM.acid, dc, ph, ta, sug };
+  const detail = `${fmtAcid(sug.minAmt)} brings LSI to ${fmtIndex(round2(sug.min.lsi))} (${lands(sug.min)}); ` +
+    `${fmtAcid(sug.maxAmt)} to ${fmtIndex(round2(sug.max.lsi))}, the lowest before Corrosive (${lands(sug.max)}).`;
   if (sug.kind === "ideal") {
     return none(`No acid needed: LSI is already ideal. If you lower pH anyway, ${fmtDose(sug).replace("Add", "add")} ${what}. ` +
-      `<span class="dose-detail">${detail}</span>`) + doseSliderHtml(sug);
+      `<span class="dose-detail">${detail}</span>`) + doseSliderHtml(CHEM.acid, sug);
   }
-  const why = sug.kind === "near" ? ` LSI is close to Scale forming (above ${DOSE_SHOW_ABOVE.toFixed(2)}).` : "";
+  const why = sug.kind === "near" ? " It's beside a Scale forming cell, so a small rise in pH or TA would tip it over." : "";
   return `<div class="res-acid has"><span class="badge">Acid</span> ${fmtDose(sug)} ${what}.${why}
-    <span class="dose-detail">${detail}</span> </div>` + doseSliderHtml(sug);
+    <span class="dose-detail">${detail}</span> </div>` + doseSliderHtml(CHEM.acid, sug);
 }
 
-function doseSliderHtml(sug) {
-  const lo = sug.minOz, hi = sug.maxOz;
-  const n = doseLadder(lo, hi).length;
+/* Slider doses: from about a quarter of the minimum (smaller doses, more often)
+ * through the minimum to the maximum. → { ladder, minIdx } */
+const DOSE_LOW_FRACTION = 0.25;
+function sliderDoses(sug, chem = CHEM.acid) {
+  const st = chem.steps;
+  const lo = Math.min(sug.minAmt, roundDose(Math.max(st[0], sug.minAmt * DOSE_LOW_FRACTION), "up", st));
+  const below = lo < sug.minAmt ? doseLadder(lo, sug.minAmt, st).slice(0, -1) : [];
+  const ladder = [...below, ...doseLadder(sug.minAmt, sug.maxAmt, st)];
+  return { ladder, minIdx: below.length };
+}
+
+function doseSliderHtml(chem, sug) {
+  const { ladder, minIdx } = sliderDoses(sug, chem);
+  const lo = sug.minAmt, fmt = chem.fmt;
   return `
     <div class="dose-pick">
       <label class="field-label" for="dose-slider">Your dose</label>
       <div class="dose-row">
-        <input type="range" id="dose-slider" min="0" max="${n - 1}" step="1">
+        <input type="range" id="dose-slider" min="0" max="${ladder.length - 1}" step="1" list="dose-ticks">
         <output id="dose-oz" for="dose-slider"></output>
       </div>
-      <div class="dose-ends" aria-hidden="true"><span>${fmtAcid(lo)}</span><span>${fmtAcid(hi)}</span></div>
+      <datalist id="dose-ticks"><option value="${minIdx}" label="recommended"></option></datalist>
+      <div class="dose-ends" aria-hidden="true"><span>${fmt(ladder[0])}</span><span>${fmt(ladder.at(-1))}</span></div>
+      <div class="dose-min-mark" aria-hidden="true"><span class="tri" style="left:${ladder.length > 1 ? (100 * minIdx / (ladder.length - 1)).toFixed(1) : 0}%">▲</span><span class="txt">recommended ${fmt(lo)}</span></div>
+      <p class="dose-low" id="dose-low" role="status" hidden>
+        <strong>Below the recommended dose.</strong> ${chem.lowText}
+      </p>
+      <p class="dose-danger" id="dose-danger" role="alert" hidden>
+        <strong>⚠ Danger zone!</strong> This is more than the recommended dose. ${chem.dangerText}
+        The recommended dose, ${fmt(lo)}, is the safest choice.
+      </p>
       <dl class="kv dose-future" id="dose-future" aria-live="polite"></dl>
     </div>`;
+}
+
+/* Centre the "recommended …" label under the ▲, shifted inward as needed so
+ * it stays within the dose panel. */
+function placeMinMark() {
+  const mark = document.querySelector(".dose-min-mark");
+  if (!mark) return;
+  const tri = mark.querySelector(".tri"), txt = mark.querySelector(".txt");
+  const box = mark.closest(".dose-pick").getBoundingClientRect(), m = mark.getBoundingClientRect();
+  const t = tri.getBoundingClientRect(), w = txt.offsetWidth;
+  const left = Math.min(Math.max(t.left + t.width / 2 - w / 2, box.left), box.right - w);
+  txt.style.left = `${left - m.left}px`;
 }
 
 /* Hook up the slider rendered by acidAdviceHtml(); keeps the chosen dose per
@@ -1140,12 +1690,15 @@ function doseSliderHtml(sug) {
 function wireDoseSlider() {
   const el = $("dose-slider");
   if (!doseCtx || !el) return;
-  const { sug } = doseCtx;
-  const key = `${activeIdx}|${doseCtx.ph}|${doseCtx.ta}`;
-  const ladder = doseCtx.ladder = doseLadder(sug.minOz, sug.maxOz);
-  // The slider moves through the ladder's doses (its value is an index).
+  const { sug, chem } = doseCtx;
+  const key = `${chem.key}|${activeIdx}|${doseCtx.ph}|${doseCtx.ta}`;
+  const { ladder, minIdx } = sliderDoses(sug, chem);
+  doseCtx.ladder = ladder;
+  doseCtx.minIdx = minIdx;
+  // The slider moves through the ladder's doses (its value is an index);
+  // it starts at the minimum dose.
   const saved = doseChoice.get(key);
-  let idx = 0;
+  let idx = minIdx;
   if (Number.isFinite(saved)) ladder.forEach((oz, i) => { if (Math.abs(oz - saved) < Math.abs(ladder[idx] - saved)) idx = i; });
   el.value = idx;
   el.addEventListener("input", () => {
@@ -1153,32 +1706,46 @@ function wireDoseSlider() {
     renderDoseFuture();
   });
   renderDoseFuture();
+  placeMinMark();
+}
+
+/* Readout row: LSI once pH has drifted up to its ceiling (baking soda). */
+function ceilingRowHtml(c) {
+  if (!c) return "";
+  const l = round2(c.lsi), st = classify(l);
+  return `<dt>LSI at pH ceiling ${c.ceil.toFixed(2)}</dt><dd><span class="lsi-chip" style="background:${st.color};color:${st.textColor}">${fmtIndex(l)} ${st.status}</span></dd>`;
 }
 
 /* Readout under the slider: pH, alkalinity and LSI after the chosen dose. */
 function renderDoseFuture() {
   const el = $("dose-slider");
   if (!doseCtx || !el) return;
-  const { dc, ph, ta } = doseCtx;
-  const oz = doseCtx.ladder[Number(el.value)] ?? doseCtx.sug.minOz;
-  $("dose-oz").textContent = fmtAcid(oz);
-  const after = afterDose(dc, ph, ta, oz);
+  const { dc, ph, ta, chem } = doseCtx;
+  const oz = doseCtx.ladder[Number(el.value)] ?? doseCtx.sug.minAmt;
+  $("dose-oz").textContent = chem.fmt(oz);
+  const after = chem.after(dc, ph, ta, oz);
   const out = $("dose-future");
   if (!after) {
     out.innerHTML = `<dt>After this dose</dt><dd>couldn't calculate</dd>`;
-    el.setAttribute("aria-valuetext", fmtAcid(oz));
+    el.setAttribute("aria-valuetext", chem.fmt(oz));
     return;
   }
   const lsi = round2(after.lsi);
   const st = classify(lsi);
+  const danger = oz > doseCtx.sug.minAmt, low = oz < doseCtx.sug.minAmt;
+  $("dose-danger").hidden = !danger;
+  $("dose-low").hidden = !low;
   const before = computeLsi({ ...dc.base, ph, ta });
   out.innerHTML = `
-    <dt>pH after</dt><dd>${after.targetPh.toFixed(2)}<span class="from">from ${fmtPh(ph)}</span></dd>
+    <dt>pH after</dt><dd>${chem === CHEM.soda ? `about ${fmtPh(ph)}<span class="from">rises slightly</span>`
+      : `${after.targetPh.toFixed(2)}<span class="from">from ${fmtPh(ph)}</span>`}</dd>
     <dt>Total alkalinity after</dt><dd>${Math.round(after.taAfter)} ppm<span class="from">from ${ta}</span></dd>
     <dt>Carbonate alkalinity after</dt><dd>${after.carbAlk.toFixed(1)} ppm<span class="from">from ${before ? before.carbonateAlkPpm.toFixed(1) : "?"}</span></dd>
-    <dt>LSI after</dt><dd><span class="lsi-chip" style="background:${st.color};color:${st.textColor}">${fmtIndex(lsi)} ${st.status}</span></dd>`;
+    <dt>LSI after</dt><dd><span class="lsi-chip" style="background:${st.color};color:${st.textColor}">${fmtIndex(lsi)} ${st.status}</span></dd>` +
+    (chem.ceilingAt ? ceilingRowHtml(chem.ceilingAt(dc, ph, ta, oz)) : "");
   el.setAttribute("aria-valuetext",
-    `${fmtAcid(oz)}: pH ${after.targetPh.toFixed(2)}, total alkalinity ${Math.round(after.taAfter)} ppm, LSI ${fmtIndex(lsi)} ${st.status}`);
+    `${chem.fmt(oz)}: pH ${after.targetPh.toFixed(2)}, total alkalinity ${Math.round(after.taAfter)} ppm, LSI ${fmtIndex(lsi)} ${st.status}` +
+    (danger ? ". Danger zone: more than the recommended dose" : low ? `. Below the recommended dose: ${chem.lowShort}` : ""));
 }
 
 /* =====================================================================
@@ -1205,14 +1772,21 @@ function renderPoolFields() {
     const label = document.createElement("label");
     const span = Object.assign(document.createElement("span"),
       { className: "field-label", textContent: f.unit ? `${f.label} (${f.unit})` : f.label });
-    const input = Object.assign(document.createElement("input"),
-      { type: "number", id: `pool-${f.key}`, step: f.step, min: 0, inputMode: "decimal" });
-    // The step follows the value, so arrows/spinners move in sensible jumps.
-    input.addEventListener("input", () => {
-      activePool().values[f.key] = input.value;
-      setStep(input, f);
-      update();
-    });
+    let input;
+    if (f.options) {
+      input = Object.assign(document.createElement("select"), { id: `pool-${f.key}` });
+      for (const [v, text] of f.options) input.appendChild(Object.assign(document.createElement("option"), { value: v, textContent: text }));
+      input.addEventListener("change", () => { activePool().values[f.key] = input.value; update(); });
+    } else {
+      input = Object.assign(document.createElement("input"),
+        { type: "number", id: `pool-${f.key}`, step: f.step, min: 0, inputMode: "decimal" });
+      // The step follows the value, so arrows/spinners move in sensible jumps.
+      input.addEventListener("input", () => {
+        activePool().values[f.key] = input.value;
+        setStep(input, f);
+        update();
+      });
+    }
     label.append(span, input);
     if (f.key === "vol") label.appendChild(Object.assign(document.createElement("span"), { className: "hint", id: "vol-hint" }));
     box.appendChild(label);
@@ -1390,7 +1964,13 @@ function onTabKey(e) {
 function renderPoolPanel() {
   const p = activePool();
   $("pool-name").value = p.name;
-  for (const f of POOL_FIELDS) { if (f.hidden) continue; const el = $(`pool-${f.key}`); el.value = p.values[f.key]; setStep(el, f); }
+  for (const f of POOL_FIELDS) {
+    if (f.hidden) continue;
+    const el = $(`pool-${f.key}`);
+    el.value = p.values[f.key];
+    if (f.options && el.value !== p.values[f.key]) el.value = String(f.value); // unknown choice → default
+    if (!f.options) setStep(el, f);
+  }
   renderTabs();
   $("delete-pool").hidden = pools.length < 2;
   disarmDelete();
@@ -1448,6 +2028,7 @@ function update() {
   updateGrid();
   updateSelected();
   saveLocal();
+  refreshQr();
 }
 
 /* =====================================================================
@@ -1561,13 +2142,19 @@ const SHARE_VERSION = 9;
 const escName = (n) => encodeURIComponent(n).replace(/_/g, "%5F").replace(/~/g, "%7E");
 const trimEnd = (a) => { while (a.length && a[a.length - 1] === "") a.pop(); return a; };
 
+// v9 pool layout: name, the first V9_FIELDS pool fields, phMin, taMin, then
+// any later fields (e.g. chlorine source). Fields added after v9 go at the
+// end so existing links still decode (missing → default).
+const V9_FIELDS = 6;
 function encodeCompact(s) {
   const head = trimEnd([String(SHARE_VERSION), s.active ? String(s.active) : ""]).join("_");
+  const val = (p, f) => (p.values[f.key] === String(f.value) ? "" : p.values[f.key]);
   const pools = s.pools.map((p) => trimEnd([
     escName(p.name),
-    ...POOL_FIELDS.map((f) => (p.values[f.key] === String(f.value) ? "" : p.values[f.key])),
+    ...POOL_FIELDS.slice(0, V9_FIELDS).map((f) => val(p, f)),
     p.range.phMin === DEFAULT_RANGE.phMin ? "" : String(p.range.phMin),
     p.range.taMin === DEFAULT_RANGE.taMin ? "" : String(p.range.taMin),
+    ...POOL_FIELDS.slice(V9_FIELDS).map((f) => val(p, f)),
   ]).join("_"));
   return [head, ...pools].join("~");
 }
@@ -1576,8 +2163,9 @@ function decodeCompact(str) {
   const [head, ...poolStrs] = str.split("~");
   const h = head.split("_");
   if (h[0] !== String(SHARE_VERSION) || !poolStrs.length) return null;
-  const n = POOL_FIELDS.length;
+  const n = V9_FIELDS;
   const num = (v, dflt) => (v === undefined || v === "" ? dflt : Number(v));
+  const pos = (i) => (i < n ? i + 1 : i + 3); // field i's position: later fields sit after the range
   return {
     v: 9,
     active: num(h[1], 0),
@@ -1585,7 +2173,7 @@ function decodeCompact(str) {
       const f = ps.split("_");
       return {
         name: decodeURIComponent(f[0] || ""),
-        values: Object.fromEntries(POOL_FIELDS.map((fd, i) => [fd.key, f[i + 1] ? f[i + 1] : String(fd.value)])),
+        values: Object.fromEntries(POOL_FIELDS.map((fd, i) => [fd.key, f[pos(i)] ? f[pos(i)] : String(fd.value)])),
         range: { phMin: num(f[n + 1], DEFAULT_RANGE.phMin), taMin: num(f[n + 2], DEFAULT_RANGE.taMin) },
       };
     }),
@@ -1607,7 +2195,7 @@ function decodeFields(str) {
   if (a[0] === 6) a = [8, ...a.slice(1)];                               // v6: same layout as v8
   if (a[0] === 7) a = [8, ...a.slice(1, 4), ...a.slice(4).map((p) => (Array.isArray(p) ? [...p.slice(0, 7), ...p.slice(8)] : p))]; // drop acid strength
   if (a[0] !== LEGACY_JSON_VERSION || a.length < 5) return null;
-  const n = POOL_FIELDS.length;
+  const n = V9_FIELDS; // JSON links (v2–v8) carried the first six fields
   return {
     v: 8,
     ph: a[1], ta: a[2],
@@ -1615,7 +2203,7 @@ function decodeFields(str) {
     pools: a.slice(4).map((p) => (Array.isArray(p)
       ? {
           name: p[0],
-          values: Object.fromEntries(POOL_FIELDS.map((f, i) => [f.key, p[i + 1]])),
+          values: Object.fromEntries(POOL_FIELDS.slice(0, n).map((f, i) => [f.key, p[i + 1]])),
           range: Number.isFinite(p[n + 1]) && Number.isFinite(p[n + 2]) ? { phMin: p[n + 1], taMin: p[n + 2] } : null,
         }
       : null)),
@@ -1667,9 +2255,230 @@ function setShareStatus(text, isErr) {
   el.classList.toggle("err", !!isErr);
 }
 
+/* The share link for the current pools. */
+async function shareUrl() {
+  return `${location.href.split("#")[0]}#s=${await encodeShare(getSettings(true))}`;
+}
+
+/* =====================================================================
+ * QR CODE for the share link (encoder below; checked module-for-module
+ * against the qrcode npm package for versions 1–40, all masks).
+ * ===================================================================== */
+/* QR code encoder: byte mode, error correction level M, versions 1–40.
+ * qrEncode(text[, mask]) → { size, version, mask, dark(x, y) } (no quiet zone).
+ * Follows ISO/IEC 18004; mask chosen by the standard penalty rules unless given. */
+const qrEncode = (() => {
+  // Level M: EC codewords per block and number of blocks, by version (index 0 unused).
+  const ECC = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28];
+  const BLOCKS = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
+  const FORMAT_ECL = 0; // M
+
+  const rawModules = (v) => {
+    let r = (16 * v + 128) * v + 64;
+    if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; }
+    return r;
+  };
+  const dataCodewords = (v) => Math.floor(rawModules(v) / 8) - ECC[v] * BLOCKS[v];
+
+  // GF(256) with polynomial 0x11D.
+  const mul = (x, y) => {
+    let z = 0;
+    for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; }
+    return z;
+  };
+  const divisor = (deg) => {
+    const r = new Array(deg).fill(0); r[deg - 1] = 1;
+    let root = 1;
+    for (let i = 0; i < deg; i++) {
+      for (let j = 0; j < deg; j++) { r[j] = mul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; }
+      root = mul(root, 2);
+    }
+    return r;
+  };
+  const remainder = (data, div) => {
+    const r = div.map(() => 0);
+    for (const b of data) {
+      const f = b ^ r.shift(); r.push(0);
+      div.forEach((c, i) => { r[i] ^= mul(c, f); });
+    }
+    return r;
+  };
+
+  const alignPositions = (v) => {
+    if (v === 1) return [];
+    const n = Math.floor(v / 7) + 2, size = v * 4 + 17;
+    const step = v === 32 ? 26 : Math.ceil((v * 4 + 4) / (n * 2 - 2)) * 2;
+    const out = [6];
+    for (let pos = size - 7; out.length < n; pos -= step) out.splice(1, 0, pos);
+    return out;
+  };
+
+  const MASKS = [
+    (x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+    (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => (x * y) % 2 + (x * y) % 3 === 0,
+    (x, y) => ((x * y) % 2 + (x * y) % 3) % 2 === 0, (x, y) => ((x + y) % 2 + (x * y) % 3) % 2 === 0,
+  ];
+
+  function build(v, codewords, mask) {
+    const size = v * 4 + 17;
+    const m = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, dark) => { m[y][x] = dark; fn[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]]) {
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    }
+    const al = alignPositions(v), last = al.length - 1;
+    al.forEach((ay, i) => al.forEach((ax, j) => {
+      if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) return;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }));
+    // Format bits (ECL + mask, BCH, XOR 0x5412) in both copies, plus the dark module.
+    const fdata = (FORMAT_ECL << 3) | mask;
+    let rem = fdata;
+    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    const fbits = ((fdata << 10) | rem) ^ 0x5412, fb = (i) => ((fbits >>> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) set(8, i, fb(i));
+    set(8, 7, fb(6)); set(8, 8, fb(7)); set(7, 8, fb(8));
+    for (let i = 9; i < 15; i++) set(14 - i, 8, fb(i));
+    for (let i = 0; i < 8; i++) set(size - 1 - i, 8, fb(i));
+    for (let i = 8; i < 15; i++) set(8, size - 15 + i, fb(i));
+    set(8, size - 8, true);
+    if (v >= 7) {
+      let r = v;
+      for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+      const bits = (v << 12) | r;
+      for (let i = 0; i < 18; i++) {
+        const b = ((bits >>> i) & 1) === 1, a = size - 11 + (i % 3), c = Math.floor(i / 3);
+        set(a, c, b); set(c, a, b);
+      }
+    }
+    // Data in the zigzag, then the mask on non-function modules.
+    let k = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!fn[y][x] && k < codewords.length * 8) { m[y][x] = ((codewords[k >>> 3] >>> (7 - (k & 7))) & 1) === 1; k++; }
+      }
+    }
+    const f = MASKS[mask];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && f(x, y)) m[y][x] = !m[y][x];
+    return m;
+  }
+
+  // Standard penalty (N1 runs, N2 2×2 blocks, N3 finder-like patterns, N4 dark balance).
+  function penalty(m) {
+    const size = m.length;
+    let p = 0, dark = 0;
+    const line = (get) => {
+      let run = 1;
+      for (let i = 1; i <= size; i++) {
+        if (i < size && get(i) === get(i - 1)) run++;
+        else { if (run >= 5) p += 3 + run - 5; run = 1; }
+      }
+      for (let i = 0; i + 10 < size; i++) {
+        const s = Array.from({ length: 11 }, (_, k) => (get(i + k) ? 1 : 0)).join("");
+        if (s === "10111010000" || s === "00001011101") p += 40;
+      }
+    };
+    for (let y = 0; y < size; y++) line((x) => m[y][x]);
+    for (let x = 0; x < size; x++) line((y) => m[y][x]);
+    for (let y = 0; y + 1 < size; y++) for (let x = 0; x + 1 < size; x++) {
+      const c = m[y][x];
+      if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) p += 3;
+    }
+    for (const row of m) for (const c of row) if (c) dark++;
+    p += 10 * Math.floor(Math.abs(dark * 100 / (size * size) - 50) / 5);
+    return p;
+  }
+
+  return function qrEncode(text, forceMask) {
+    const bytes = Array.from(new TextEncoder().encode(text));
+    let v = 1;
+    for (; v <= 40; v++) if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 <= dataCodewords(v) * 8) break;
+    if (v > 40) return null; // too long for a QR code
+    const cap = dataCodewords(v) * 8, bits = [];
+    const put = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4); put(bytes.length, v < 10 ? 8 : 16);
+    for (const b of bytes) put(b, 8);
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (let pad = 0xEC; bits.length < cap; pad ^= 0xEC ^ 0x11) put(pad, 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(""), 2));
+    // Split into blocks, add Reed–Solomon EC, interleave.
+    const nb = BLOCKS[v], ecLen = ECC[v], raw = Math.floor(rawModules(v) / 8);
+    const nShort = nb - raw % nb, shortLen = Math.floor(raw / nb), div = divisor(ecLen);
+    const blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) {
+      const dat = data.slice(k, k + shortLen - ecLen + (i < nShort ? 0 : 1));
+      k += dat.length;
+      const ecc = remainder(dat, div);
+      if (i < nShort) dat.push(0);
+      blocks.push(dat.concat(ecc));
+    }
+    const codewords = [];
+    for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== shortLen - ecLen || j >= nShort) codewords.push(b[i]); });
+    let best = null, mask = forceMask;
+    if (mask === undefined) {
+      for (let k = 0; k < 8; k++) {
+        const mm = build(v, codewords, k), sc = penalty(mm);
+        if (!best || sc < best.sc) best = { sc, k, mm };
+      }
+      mask = best.k;
+    }
+    const mm = best ? best.mm : build(v, codewords, mask);
+    return { size: mm.length, version: v, mask, dark: (x, y) => mm[y][x] };
+  };
+})();
+
+/* SVG for a QR code: one path of dark modules, 4-module quiet zone. */
+function qrSvg(qr) {
+  const q = 4, n = qr.size + 2 * q;
+  let d = "";
+  for (let y = 0; y < qr.size; y++) for (let x = 0; x < qr.size; x++) if (qr.dark(x, y)) d += `M${x + q} ${y + q}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" ` +
+    `aria-label="QR code for the share link"><rect width="${n}" height="${n}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+/* Draw the share link's QR code; false if the link is too long for one. */
+async function renderQr() {
+  const qr = qrEncode(await shareUrl());
+  if (!qr) return false;
+  $("share-qr-code").innerHTML = qrSvg(qr);
+  return true;
+}
+
+/* Show the share link's QR code full-screen until it's closed (✕, Escape,
+ * or a tap outside the code). */
+async function onQr() {
+  const dlg = $("share-qr");
+  if (dlg.open) { closeQr(); return; }
+  if (!(await renderQr())) { setShareStatus("The link is too long for a QR code. Use Share link instead.", true); return; }
+  dlg.querySelector("figcaption").textContent = location.protocol === "file:"
+    ? "This page is open from a file, so the code only works on this computer. Host the page online to scan it elsewhere."
+    : "Scan to open these pools on another device.";
+  dlg.showModal();
+  $("qr-btn").setAttribute("aria-expanded", "true");
+  $("qr-close").focus();
+}
+function closeQr() {
+  if ($("share-qr").open) $("share-qr").close();
+  $("qr-btn").setAttribute("aria-expanded", "false");
+}
+
+/* Keep an open QR code in step with edits. */
+function refreshQr() {
+  if (!$("share-qr").open) return;
+  renderQr().then((ok) => { if (!ok) closeQr(); });
+}
+
 async function onShare() {
-  const base = location.href.split("#")[0];
-  const url = `${base}#s=${await encodeShare(getSettings(true))}`;
+  const url = await shareUrl();
   const box = $("share-url");
   box.value = url;
   box.hidden = false;
@@ -1703,6 +2512,11 @@ async function init() {
   initScrollButtons();
   $("chart").addEventListener("keydown", onGridKey);
   $("share-btn").addEventListener("click", onShare);
+  $("qr-btn").addEventListener("click", onQr);
+  $("qr-close").addEventListener("click", closeQr);
+  $("share-qr").addEventListener("close", () => { $("qr-btn").setAttribute("aria-expanded", "false"); $("qr-btn").focus(); });
+  // A tap outside the code (on the dialog's own background) closes it too.
+  $("share-qr").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeQr(); });
   $("add-pool-btn").addEventListener("click", onAddPool);
   $("delete-pool").addEventListener("click", onDeletePool);
   $("delete-pool").addEventListener("blur", disarmDelete);
@@ -1716,20 +2530,24 @@ async function init() {
   // parameter is removed from the address bar so it doesn't end up in share links.
   const local = loadLocal();
   setTaStep(taStepFromSearch(location.search) || (local && local.taStep));
+  // ?legend=show brings back a legend that was closed (saved locally too).
   const params = new URLSearchParams(location.search);
-  if (params.has("tastep")) {
+  const showLegend = legendShowFromSearch(location.search);
+  if (params.has("tastep") || params.has("legend")) {
     params.delete("tastep");
+    params.delete("legend");
     const q = params.toString();
     try { history.replaceState(null, "", location.pathname + (q ? `?${q}` : "") + location.hash); } catch { /* ignore */ }
   }
   applySettings((await loadFromHash()) || local);
-  setLegendHidden(local && local.hideLegend);
+  setLegendHidden(!showLegend && local && local.hideLegend);
   refitTaCols();
   let resizeRaf = 0;
   window.addEventListener("resize", () => {
     cancelAnimationFrame(resizeRaf);
     resizeRaf = requestAnimationFrame(() => {
-      if (refitTaCols() && TA_AXIS.step === 10) { rebuildGrid(); update(); }
+      placeMinMark();
+      if (refitTaCols()) { rebuildGrid(); update(); }
     });
   });
 
