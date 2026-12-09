@@ -470,6 +470,8 @@ async function runSelfTests() {
       onCellClick(7.9, 80);
       const d = $("cya-guess");
       check(d && /chlorine feeder/.test(d.textContent) && /stops rising/.test(d.textContent), "spa: Guess CYA section with instructions");
+      check(/pH off by up to ±0\.05 and TA by up to ±5, it could be anywhere from \d+ to \d+\+? ppm/.test($("cya-guess-range")?.textContent || ""),
+        `CYA guess states the worst-case range, got "${$("cya-guess-range")?.textContent}"`);
       const use = d && d.querySelector(".cya-use");
       if (use) {
         const want = use.dataset.cya, cyaKeep = activePool().values.cya;

@@ -684,6 +684,7 @@ function cyaForCeiling(base, ph, ta) {
 }
 const isSpa = (vol = poolVolume()) => vol > 0 && vol < FRESH_MAX_GAL;
 const CYA_GUESS_HALF = 0.05; // half a grid step: pH test readings are about this rough
+const CYA_GUESS_TA = 5;      // TA test readings are about this rough (ppm)
 const roundCya = (v) => Math.round(v / 5) * 5;
 
 let cyaGuessOpen = false; // keep the section open across re-renders
@@ -698,9 +699,14 @@ function cyaGuessHtml(base, ph, ta) {
   else {
     const est = roundCya(g.cya);
     // pH readings are only good to about ±0.05, so show where that puts CYA.
-    const lim = (p) => { const r = cyaForCeiling(base, p, ta); return !r ? null : r.below ? 0 : r.above ? CYA_GUESS_MAX : roundCya(r.cya); };
-    const lo = lim(ph + CYA_GUESS_HALF), hi = lim(ph - CYA_GUESS_HALF);
-    const range = lo != null && hi != null && lo !== hi ? ` <span class="dose-detail">pH off by ${CYA_GUESS_HALF} puts it anywhere from ${lo} to ${hi}${hi >= CYA_GUESS_MAX ? "+" : ""} ppm.</span>` : "";
+    // Test readings are only so good (pH about ±0.05, TA about ±5). The worst
+    // case is both off in opposite directions: a higher pH reading means less
+    // CYA, a higher TA reading means more.
+    const lim = (p, t) => { const r = cyaForCeiling(base, p, t); return !r ? null : r.below ? 0 : r.above ? CYA_GUESS_MAX : roundCya(r.cya); };
+    const lo = lim(ph + CYA_GUESS_HALF, ta - CYA_GUESS_TA), hi = lim(ph - CYA_GUESS_HALF, ta + CYA_GUESS_TA);
+    const range = lo == null || hi == null ? "" : ` <span class="dose-detail" id="cya-guess-range">` +
+      `With pH off by up to ±${CYA_GUESS_HALF} and TA by up to ±${CYA_GUESS_TA}, it could be anywhere from ` +
+      `${lo} to ${hi}${hi >= CYA_GUESS_MAX ? "+" : ""} ppm.</span>`;
     out = `If pH has topped out at ${at}, CYA is about <strong>${est} ppm</strong>.${range}` +
       ` <button type="button" class="cya-use" data-cya="${est}">Use ${est} ppm</button>`;
   }
@@ -708,7 +714,7 @@ function cyaGuessHtml(base, ph, ta) {
       <summary>Guess CYA</summary>
       <ol>
         <li>Turn off the chlorine feeder.</li>
-        <li>Run the jets or air blower often for a few hours, until pH stops rising.</li>
+        <li>Run the jets often for a few hours, until pH stops rising.</li>
         <li>Test pH and TA, then select that cell in the chart.</li>
       </ol>
       <p id="cya-guess-out">${out}</p>
