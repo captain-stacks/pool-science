@@ -141,7 +141,11 @@
   h2 { font-size: 1rem; margin: 0 0 12px; }
 
   /* ---------- Chart ---------- */
-  .chart-scroll { overflow-x: auto; position: relative; } /* contains the absolutely-positioned .sr-only header text */
+  /* The grid is sized to fit (measureTaCols + fitRenderedGrid), so this box
+   * never scrolls: with overflow-x: auto, sub-pixel rounding let a swipe on a
+   * phone nudge it sideways and flash a scrollbar. position: relative contains
+   * the absolutely-positioned .sr-only header text. */
+  .chart-scroll { overflow: hidden; position: relative; }
   /* Cells have a fixed width (--cell-w) at every TA step, so the 10 ppm grid
    * (4 columns) uses the same cells as the 5 ppm grid (7); the table is as
    * wide as its columns (--cols is set by renderChart). */
@@ -1155,7 +1159,7 @@ function renderChart() {
   table.textContent = "";
   cellEls.length = 0;
   // Same cell size at any TA step; the table is as wide as its columns
-  // (CSS --cols) and .chart-scroll scrolls sideways if it doesn't fit.
+  // (CSS --cols), sized to fit .chart-scroll (see fitRenderedGrid).
   table.style.setProperty("--cols", TA_LEVELS.length);
   table.classList.toggle("wide", TA_AXIS.step === 10); // 10 ppm: wider cells
   // Squeezed cells (screens too narrow for MIN_TA_COLS at full size).
@@ -1272,6 +1276,32 @@ function refitTaCols() {
   ({ cols: fitTaCols5, cellPx: fitTaCellPx5 } = measureTaCols(5));
   const after = TA_AXIS.step === 5 ? [fitTaCols5, fitTaCellPx5] : [fitTaCols, fitTaCellPx];
   return before[0] !== after[0] || before[1] !== after[1];
+}
+
+/* Safety net after rendering: measureTaCols() works from the CSS sizes, but
+ * a browser can round the real table a pixel or two wider (or text can be
+ * bigger than expected). If the grid still scrolls sideways, drop a column,
+ * or at MIN_TA_COLS shrink the cells, until it fits. True if it changed. */
+function fitRenderedGrid() {
+  const sc = document.querySelector(".chart-scroll");
+  if (!sc || !sc.clientWidth || !cellEls.length) return false;
+  let changed = false;
+  for (let i = 0; i < 12; i++) {
+    const over = sc.scrollWidth - sc.clientWidth;
+    if (over <= 0) break;
+    const five = TA_AXIS.step === 5, cols = gridCols();
+    if (cols > MIN_TA_COLS) {
+      if (five) fitTaCols5 = cols - 1; else fitTaCols = cols - 1;
+    } else {
+      const cur = cellEls[0][0].parentElement.getBoundingClientRect().width;
+      const px = Math.floor((cur - Math.max(over, 1) / cols - 0.1) * 10) / 10;
+      if (five) fitTaCellPx5 = px; else fitTaCellPx = px;
+    }
+    rebuildGrid();
+    updateGrid();
+    changed = true;
+  }
+  return changed;
 }
 
 function rebuildGrid() {
@@ -2032,6 +2062,7 @@ function update() {
   state.volumeGal = poolVolume();
   updateVolHint();
   updateGrid();
+  fitRenderedGrid();
   updateSelected();
   saveLocal();
   refreshQr();

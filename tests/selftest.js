@@ -648,8 +648,20 @@ async function runSelfTests() {
     check(TA_LEVELS.length === fitTaCols && fitTaCols >= MIN_TA_COLS, `10 ppm: grid shows the fitted ${fitTaCols} columns`);
     check(sc.scrollWidth <= sc.clientWidth, `10 ppm: ${fitTaCols} columns fit without scrolling (${sc.scrollWidth} > ${sc.clientWidth})`);
     if (fitTaCols < 23) {
-      fitTaCols++; fitTaCellPx = 0; rebuildGrid(); update();
+      const fitted = fitTaCols;
+      fitTaCols++; fitTaCellPx = 0; rebuildGrid(); updateGrid();
       check(sc.scrollWidth > sc.clientWidth, `10 ppm: ${fitTaCols} columns should no longer fit`);
+      // Safety net: update() notices the overflow and drops the extra column.
+      update();
+      check(sc.scrollWidth <= sc.clientWidth && fitTaCols === fitted && TA_LEVELS.length === fitted,
+        `overflowing grid refits to ${fitted} columns, got ${fitTaCols} (${sc.scrollWidth} > ${sc.clientWidth})`);
+      // At MIN_TA_COLS the cells shrink instead.
+      const wideCell = cellEls[0][0].parentElement.getBoundingClientRect().width;
+      fitTaCols = MIN_TA_COLS; fitTaCellPx = Math.ceil(sc.clientWidth / MIN_TA_COLS); rebuildGrid(); updateGrid();
+      check(sc.scrollWidth > sc.clientWidth, "oversized cells overflow before the safety net");
+      update();
+      check(sc.scrollWidth <= sc.clientWidth && fitTaCols === MIN_TA_COLS && fitTaCellPx > 0,
+        `at ${MIN_TA_COLS} columns the cells shrink to fit (${fitTaCellPx}px, was ${wideCell}px; ${sc.scrollWidth} > ${sc.clientWidth})`);
     }
     fitTaCols = fitSaved; fitTaCellPx = cellSaved;
     rebuildGrid(); update();
